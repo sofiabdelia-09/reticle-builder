@@ -53,7 +53,8 @@ body {
 
 .tool-reticulas,
 .tool-color,
-.tool-pixelart {
+.tool-pixelart,
+.tool-mockup {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1334,6 +1335,95 @@ button.primary:hover {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(51, 255, 136, 0.15);
+}
+
+/* ---------- Generador de Mockups ---------- */
+.mk-canvas-wrap {
+  position: relative;
+  flex: none;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 1px rgba(51, 255, 136, 0.25);
+}
+
+.mk-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* el overlay recibe los eventos de puntero (selección/arrastre de capas) */
+.mk-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.mk-overlay:active {
+  cursor: grabbing;
+}
+
+.mk-disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.mk-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.mk-layer {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.mk-layer.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(51, 255, 136, 0.35);
+}
+
+.mk-layer-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.4rem;
+}
+
+.mk-layer-name {
+  flex: 1;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 0.25rem 0.4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mk-layer-name:hover {
+  box-shadow: none;
+  border-color: transparent;
+  color: var(--accent-2);
+}
+
+.mk-icon {
+  padding: 0.3rem 0.45rem;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.mk-del:hover {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+.mk-layer-body {
+  padding: 0.2rem 0.6rem 0.6rem;
+  border-top: 1px solid var(--border-soft);
 }
 
 @media (max-width: 760px) {

@@ -18,6 +18,11 @@ const pixelIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
   <rect x="3" y="8" width="5" height="5" rx="0.5" fill="currentColor" stroke="none"/>
 </svg>`;
 
+const mockupIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M8 3 4 6l2 3 2-1v10h8V8l2 1 2-3-4-3-2 1a3 3 0 0 1-4 0z"/>
+  <rect x="10" y="11" width="4" height="4" rx="0.5"/>
+</svg>`;
+
 const soonIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
   <circle cx="12" cy="12" r="9"/>
   <path d="M12 8v8M8 12h8"/>
@@ -49,6 +54,12 @@ const TOOLS: ToolCard[] = [
     icon: pixelIcon,
     title: 'Generador de Pixel Art',
     desc: 'Convertí imágenes a pixel art con paletas, editá celda por celda y exportá a SVG (rects) o PNG.',
+  },
+  {
+    href: '#/mockup',
+    icon: mockupIcon,
+    title: 'Generador de Mockups',
+    desc: 'Subí la foto de tu prenda y diseñá encima con capas: el dibujo toma el relieve y las sombras de la tela. Exportá el render a PNG.',
   },
   {
     icon: soonIcon,
