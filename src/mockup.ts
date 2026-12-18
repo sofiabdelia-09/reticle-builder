@@ -16,6 +16,7 @@ import { createColorPicker } from './colorpicker.ts';
 
 const SESSION_KEY = 'dt-mockup-session';
 const CAP_DIM = 1000; // tope de las copias que se persisten en localStorage
+const DESIGN_MAX_DIM = 4096; // lado mayor máximo al exportar sólo el diseño
 
 type Mode = 'remera' | 'mousepad';
 
@@ -38,6 +39,12 @@ function cappedDataURL(img: HTMLImageElement, max = CAP_DIM): string {
   return c.toDataURL('image/png');
 }
 
+// Íconos del candado de proporción (SVG a mano, heredan el color del botón).
+const lockIcon = (shackle: string): string =>
+  `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor" stroke="none"/><path d="${shackle}"/></svg>`;
+const LOCK_CLOSED = lockIcon('M5 7V5a3 3 0 0 1 6 0v2');
+const LOCK_OPEN = lockIcon('M5 7V5a3 3 0 0 1 5.6-1.5');
+
 let idSeq = 0;
 function nextId(): string {
   idSeq += 1;
@@ -53,7 +60,8 @@ const TEMPLATE = `
       </div>
       <div class="topbar-actions">
         <div class="export-actions" id="export-actions">
-          <button id="export-png" type="button" class="primary">Exportar PNG</button>
+          <button id="export-design" type="button" title="Sólo el diseño, en PNG con fondo transparente">Exportar diseño</button>
+          <button id="export-png" type="button" class="primary" title="La prenda con el diseño aplicado">Exportar mockup</button>
         </div>
       </div>
     </header>
@@ -113,6 +121,11 @@ export function mountMockup(app: HTMLElement): () => void {
   const artCtx = artCanvas.getContext('2d')!;
 
   let glError = false;
+
+  // zoom de la vista (no se persiste): 1 = ajustar a la vista; >1 = acercar
+  const ZOOM_MAX = 8;
+  let zoom = 1;
+  let renderZoom = (): void => {};
 
   // pickers de color activos (sus popovers viven en <body>): se destruyen en
   // cada reconstrucción del panel y al desmontar la vista.
@@ -201,14 +214,37 @@ export function mountMockup(app: HTMLElement): () => void {
     const availW = stage.clientWidth - 32;
     const availH = stage.clientHeight - 32;
     if (availW <= 0 || availH <= 0) return;
-    const scale = Math.min(availW / state.maps.width, availH / state.maps.height, 1);
+    // escala base = ajustar a la vista; el zoom la multiplica
+    const base = Math.min(availW / state.maps.width, availH / state.maps.height, 1);
+    const scale = base * zoom;
     const w = Math.max(1, Math.round(state.maps.width * scale));
     const h = Math.max(1, Math.round(state.maps.height * scale));
     wrap.style.width = `${w}px`;
     wrap.style.height = `${h}px`;
+    stage.classList.toggle('pa-zoomed', zoom > 1.001);
     overlay.width = w;
     overlay.height = h;
     drawOverlay();
+  }
+
+  // Cambia el zoom manteniendo fijo en pantalla el punto de la prenda que está
+  // bajo (cx, cy) — por defecto, el centro del escenario.
+  function setZoom(z: number, cx?: number, cy?: number): void {
+    if (!state.maps) return;
+    const next = Math.min(ZOOM_MAX, Math.max(1, z));
+    if (next === zoom) return;
+    const sr = stage.getBoundingClientRect();
+    const ax = cx ?? sr.left + sr.width / 2;
+    const ay = cy ?? sr.top + sr.height / 2;
+    const before = wrap.getBoundingClientRect();
+    const fx = (ax - before.left) / before.width;
+    const fy = (ay - before.top) / before.height;
+    zoom = next;
+    fit();
+    const after = wrap.getBoundingClientRect();
+    stage.scrollLeft += after.left + fx * after.width - ax;
+    stage.scrollTop += after.top + fy * after.height - ay;
+    renderZoom();
   }
 
   function updateInfo(): void {
@@ -249,6 +285,7 @@ export function mountMockup(app: HTMLElement): () => void {
 
     empty.hidden = true;
     wrap.hidden = false;
+    zoom = 1;
     fit();
     composite();
     renderGL();
@@ -301,6 +338,7 @@ export function mountMockup(app: HTMLElement): () => void {
           removeBg: false,
           bgColor: cornerColor(img),
           bgTolerance: 0.12,
+          lockAspect: true,
           render: null,
         };
         state.layers.push(layer);
@@ -365,6 +403,15 @@ export function mountMockup(app: HTMLElement): () => void {
   }
   let dragging: DragState | null = null;
   let resizing: ResizeState | null = null;
+  // desplazamiento de la vista (con zoom): arrastrando el fondo, con Espacio
+  // apretado o con el botón del medio
+  let panning: { x: number; y: number; left: number; top: number } | null = null;
+  let spaceDown = false;
+
+  function startPan(e: PointerEvent): void {
+    overlay.setPointerCapture(e.pointerId);
+    panning = { x: e.clientX, y: e.clientY, left: stage.scrollLeft, top: stage.scrollTop };
+  }
 
   // Tirador bajo el punto (coords de la prenda), con radio ~9px de pantalla.
   function handleAt(l: Layer, px: number, py: number): Handle | null {
@@ -378,6 +425,11 @@ export function mountMockup(app: HTMLElement): () => void {
 
   overlay.addEventListener('pointerdown', (e) => {
     if (!state.maps) return;
+    if (zoom > 1.001 && (spaceDown || e.button === 1)) {
+      e.preventDefault();
+      startPan(e);
+      return;
+    }
     const p = toGarment(e);
     const sel = selected();
     // 1) tirador de la capa seleccionada → redimensionar
@@ -419,14 +471,23 @@ export function mountMockup(app: HTMLElement): () => void {
         buildControls();
       }
       drawOverlay();
-    } else if (state.selectedId) {
-      state.selectedId = null;
-      drawOverlay();
-      buildControls();
+    } else {
+      if (state.selectedId) {
+        state.selectedId = null;
+        drawOverlay();
+        buildControls();
+      }
+      // 3) fondo → mover la vista (si hay zoom)
+      if (zoom > 1.001) startPan(e);
     }
   });
 
   overlay.addEventListener('pointermove', (e) => {
+    if (panning && overlay.hasPointerCapture(e.pointerId)) {
+      stage.scrollLeft = panning.left - (e.clientX - panning.x);
+      stage.scrollTop = panning.top - (e.clientY - panning.y);
+      return;
+    }
     if (resizing && overlay.hasPointerCapture(e.pointerId)) {
       const l = state.layers.find((x) => x.id === resizing!.id);
       if (!l) return;
@@ -475,6 +536,11 @@ export function mountMockup(app: HTMLElement): () => void {
   });
 
   const endDrag = (e: PointerEvent) => {
+    if (panning) {
+      if (overlay.hasPointerCapture(e.pointerId)) overlay.releasePointerCapture(e.pointerId);
+      panning = null;
+      return;
+    }
     if ((dragging || resizing) && overlay.hasPointerCapture(e.pointerId)) {
       overlay.releasePointerCapture(e.pointerId);
       dragging = null;
@@ -487,6 +553,7 @@ export function mountMockup(app: HTMLElement): () => void {
 
   // rueda = escalar la capa seleccionada; Shift+rueda = rotarla
   const onWheel = (e: WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) return; // zoom de la vista: lo maneja el stage
     const l = selected();
     if (!l) return;
     e.preventDefault();
@@ -503,6 +570,33 @@ export function mountMockup(app: HTMLElement): () => void {
   };
   overlay.addEventListener('wheel', onWheel, { passive: false });
 
+  // Ctrl/⌘ + rueda (o pellizco en el trackpad) = zoom hacia el cursor. El
+  // factor sale del delta, acotado, para que el pellizco sea suave y la rueda
+  // del mouse no salte de más.
+  const onZoomWheel = (e: WheelEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || !state.maps) return;
+    e.preventDefault();
+    const d = Math.max(-30, Math.min(30, e.deltaY));
+    setZoom(zoom * Math.exp(-d * 0.005), e.clientX, e.clientY);
+  };
+  stage.addEventListener('wheel', onZoomWheel, { passive: false });
+
+  // Espacio apretado = modo "mano" para mover la vista
+  const isTyping = (t: EventTarget | null): boolean => {
+    const tag = (t as HTMLElement | null)?.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON';
+  };
+  const onSpaceDown = (e: KeyboardEvent) => {
+    if (e.code !== 'Space' || isTyping(e.target) || zoom <= 1.001) return;
+    e.preventDefault();
+    spaceDown = true;
+  };
+  const onSpaceUp = (e: KeyboardEvent) => {
+    if (e.code === 'Space') spaceDown = false;
+  };
+  window.addEventListener('keydown', onSpaceDown);
+  window.addEventListener('keyup', onSpaceUp);
+
   // ====================== panel de controles ======================
   let syncSelected = (): void => {};
 
@@ -511,6 +605,7 @@ export function mountMockup(app: HTMLElement): () => void {
     pickers.length = 0;
     controls.innerHTML = '';
     syncSelected = () => {};
+    renderZoom = () => {};
 
     // --- Prenda ---
     const gG = group('Prenda');
@@ -554,6 +649,47 @@ export function mountMockup(app: HTMLElement): () => void {
     gR.appendChild(
       hint('El diseño toma los pliegues y sombras de la foto. El relieve deforma el dibujo; la sombra lo oscurece/aclara según la tela.'),
     );
+
+    // --- Vista (zoom) ---
+    if (state.garment) {
+      const gV = group('Vista');
+      const zoomHead = document.createElement('div');
+      zoomHead.className = 'control-label';
+      const zoomLbl = document.createElement('span');
+      zoomLbl.textContent = 'Zoom';
+      const zoomBadge = document.createElement('span');
+      zoomBadge.className = 'pa-value';
+      zoomHead.append(zoomLbl, zoomBadge);
+      gV.appendChild(zoomHead);
+      const zoomRow = document.createElement('div');
+      zoomRow.className = 'pa-brush-row';
+      const zoomOut = document.createElement('button');
+      zoomOut.type = 'button';
+      zoomOut.textContent = '−';
+      zoomOut.title = 'Alejar';
+      zoomOut.addEventListener('click', () => setZoom(zoom / 1.25));
+      const zoomIn = document.createElement('button');
+      zoomIn.type = 'button';
+      zoomIn.textContent = '+';
+      zoomIn.title = 'Acercar';
+      zoomIn.addEventListener('click', () => setZoom(zoom * 1.25));
+      const zoomFit = document.createElement('button');
+      zoomFit.type = 'button';
+      zoomFit.textContent = 'Ajustar';
+      zoomFit.addEventListener('click', () => setZoom(1));
+      zoomRow.append(zoomOut, zoomIn, zoomFit);
+      gV.appendChild(zoomRow);
+      gV.appendChild(
+        hint('Ctrl/⌘ + rueda (o pellizco en el trackpad) para acercar. Con zoom, arrastrá el fondo o mantené Espacio para moverte.'),
+      );
+      renderZoom = () => {
+        zoomBadge.textContent = `${Math.round(zoom * 100)}%`;
+        zoomOut.disabled = zoom <= 1.001;
+        zoomIn.disabled = zoom >= ZOOM_MAX - 0.001;
+        zoomFit.disabled = zoom <= 1.001;
+      };
+      renderZoom();
+    }
 
     // --- Capas ---
     const gL = group('Capas');
@@ -603,16 +739,54 @@ export function mountMockup(app: HTMLElement): () => void {
     if (isSel) {
       const body = document.createElement('div');
       body.className = 'mk-layer-body';
-      const wRow = rangeRow('Ancho %', l.scaleX * 100, 1, 400, 'any', (v) => {
-        l.scaleX = v / 100;
-        requestDraw();
+      // candado: al editar un lado en el panel, el otro lo acompaña conservando
+      // la proporción que tenga la capa en ese momento
+      const lock = document.createElement('button');
+      lock.type = 'button';
+      lock.className = 'mk-icon mk-lock';
+      const renderLock = (): void => {
+        lock.innerHTML = l.lockAspect ? LOCK_CLOSED : LOCK_OPEN;
+        lock.classList.toggle('is-active', l.lockAspect);
+        lock.setAttribute('aria-pressed', String(l.lockAspect));
+        lock.title = l.lockAspect
+          ? 'Proporción bloqueada: ancho y alto cambian juntos'
+          : 'Proporción libre: ancho y alto son independientes';
+        lock.setAttribute('aria-label', 'Mantener proporción');
+      };
+      renderLock();
+      lock.addEventListener('click', () => {
+        l.lockAspect = !l.lockAspect;
+        renderLock();
         scheduleSave();
       });
-      const hRow = rangeRow('Alto %', l.scaleY * 100, 1, 400, 'any', (v) => {
+      const clampScale = (v: number): number => Math.min(SIZE_MAX, Math.max(SIZE_MIN, v)) / 100;
+      const wCtl = sizeRow(
+        'Ancho %',
+        l.scaleX * 100,
+        (v) => {
+          const ratio = l.scaleY / l.scaleX;
+          l.scaleX = v / 100;
+          if (l.lockAspect && Number.isFinite(ratio)) {
+            l.scaleY = clampScale(v * ratio);
+            hCtl.set(l.scaleY * 100);
+          }
+          requestDraw();
+          scheduleSave();
+        },
+        lock,
+      );
+      const hCtl = sizeRow('Alto %', l.scaleY * 100, (v) => {
+        const ratio = l.scaleX / l.scaleY;
         l.scaleY = v / 100;
+        if (l.lockAspect && Number.isFinite(ratio)) {
+          l.scaleX = clampScale(v * ratio);
+          wCtl.set(l.scaleX * 100);
+        }
         requestDraw();
         scheduleSave();
       });
+      const wRow = wCtl.row;
+      const hRow = hCtl.row;
       const rotRow = rangeRow('Rotación °', Math.round((l.rotation * 180) / Math.PI), -180, 180, 'any', (v) => {
         l.rotation = (v * Math.PI) / 180;
         requestDraw();
@@ -674,17 +848,11 @@ export function mountMockup(app: HTMLElement): () => void {
       row.appendChild(body);
 
       // mantener sliders en sincronía al escalar/rotar con la rueda o los tiradores
-      const wIn = wRow.querySelector<HTMLInputElement>('input')!;
-      const wBadge = wRow.querySelector<HTMLElement>('.pa-value')!;
-      const hIn = hRow.querySelector<HTMLInputElement>('input')!;
-      const hBadge = hRow.querySelector<HTMLElement>('.pa-value')!;
       const rotInput = rotRow.querySelector<HTMLInputElement>('input')!;
       const rotBadge = rotRow.querySelector<HTMLElement>('.pa-value')!;
       syncSelected = () => {
-        wIn.value = String(l.scaleX * 100);
-        wBadge.textContent = fmt(l.scaleX * 100);
-        hIn.value = String(l.scaleY * 100);
-        hBadge.textContent = fmt(l.scaleY * 100);
+        wCtl.set(l.scaleX * 100);
+        hCtl.set(l.scaleY * 100);
         const rv = String(Math.round((l.rotation * 180) / Math.PI));
         rotInput.value = rv;
         rotBadge.textContent = rv;
@@ -783,6 +951,86 @@ export function mountMockup(app: HTMLElement): () => void {
     return row;
   }
 
+  // Como rangeRow, pero el valor es un campo numérico editable (para el ancho
+  // y alto de una capa). La barra llega hasta 400 %; tipeando se puede pasar
+  // de ese tope. `set` refleja un cambio hecho desde afuera (tiradores, rueda).
+  const SIZE_MIN = 1;
+  const SIZE_SLIDER_MAX = 400;
+  const SIZE_MAX = 2000;
+  function sizeRow(
+    text: string,
+    value: number,
+    onChange: (v: number) => void,
+    extra?: HTMLElement, // control adicional a la izquierda del campo (el candado)
+  ): { row: HTMLElement; set: (v: number) => void } {
+    // un <div> y no un <label>: con dos campos adentro, el clic en la barra
+    // le robaría el foco al campo numérico
+    const row = document.createElement('div');
+    row.className = 'control-row control-row--stack';
+    const name = document.createElement('span');
+    name.className = 'control-label';
+    const t = document.createElement('span');
+    t.textContent = text;
+    const num = document.createElement('input');
+    num.type = 'number';
+    num.className = 'mk-num';
+    num.min = String(SIZE_MIN);
+    num.max = String(SIZE_MAX);
+    num.step = 'any';
+    num.inputMode = 'decimal';
+    num.setAttribute('aria-label', text);
+    const field = document.createElement('span');
+    field.className = 'mk-num-wrap';
+    if (extra) field.appendChild(extra);
+    field.appendChild(num);
+    name.append(t, field);
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.className = 'pa-range';
+    range.min = String(SIZE_MIN);
+    range.max = String(SIZE_SLIDER_MAX);
+    range.step = 'any';
+    range.setAttribute('aria-label', text);
+    row.append(name, range);
+
+    let cur = value;
+    const show = (): void => {
+      num.value = fmt(cur);
+    };
+    range.value = String(cur);
+    show();
+
+    range.addEventListener('input', () => {
+      cur = Number(range.value);
+      show();
+      onChange(cur);
+    });
+    // mientras se tipea se aplica en vivo, sin reescribir el campo
+    num.addEventListener('input', () => {
+      const v = parseFloat(num.value.replace(',', '.'));
+      if (!Number.isFinite(v) || v < SIZE_MIN) return;
+      cur = Math.min(SIZE_MAX, v);
+      range.value = String(cur);
+      onChange(cur);
+    });
+    // al salir del campo (o Enter) se normaliza lo que quedó escrito
+    num.addEventListener('change', show);
+    num.addEventListener('blur', show);
+    num.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') num.blur();
+    });
+    num.addEventListener('focus', () => num.select());
+
+    return {
+      row,
+      set: (v: number) => {
+        cur = v;
+        range.value = String(v);
+        if (document.activeElement !== num) show();
+      },
+    };
+  }
+
   function toggleRow(text: string, value: boolean, onChange: (v: boolean) => void): HTMLElement {
     const [row] = labelRow(text);
     const input = document.createElement('input');
@@ -861,6 +1109,58 @@ export function mountMockup(app: HTMLElement): () => void {
   }
   app.querySelector<HTMLButtonElement>('#export-png')!.addEventListener('click', exportPNG);
 
+  // Sólo el diseño: las capas tal como están acomodadas (posición, escala,
+  // rotación, opacidad, fondo quitado), planas —sin la prenda ni su deformación
+  // y sombreado—, sobre fondo transparente y recortadas a su contorno. Se
+  // re-dibuja desde las imágenes fuente a la mayor resolución disponible en
+  // vez de copiar el lienzo de trabajo, que está acotado al tamaño de la prenda.
+  function exportDesign(): void {
+    if (!state.layers.length) {
+      alert('Primero agregá un diseño.');
+      return;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let k = 1; // px de salida por px de prenda
+    for (const l of state.layers) {
+      for (const c of layerCorners(l)) {
+        minX = Math.min(minX, c.x);
+        minY = Math.min(minY, c.y);
+        maxX = Math.max(maxX, c.x);
+        maxY = Math.max(maxY, c.y);
+      }
+      // escala a la que esta capa queda a su resolución nativa
+      const s = Math.min(Math.abs(l.scaleX), Math.abs(l.scaleY));
+      if (s > 0) k = Math.max(k, 1 / s);
+    }
+    const bw = maxX - minX;
+    const bh = maxY - minY;
+    if (!(bw > 0 && bh > 0)) return;
+    k = Math.min(k, DESIGN_MAX_DIM / Math.max(bw, bh));
+
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(bw * k));
+    out.height = Math.max(1, Math.round(bh * k));
+    const ctx = out.getContext('2d')!;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.scale(out.width / bw, out.height / bh);
+    ctx.translate(-minX, -minY);
+    drawLayers(ctx, state.layers, false);
+
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.download = 'diseno.png';
+      a.href = url;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  }
+  app.querySelector<HTMLButtonElement>('#export-design')!.addEventListener('click', exportDesign);
+
   // ====================== autosave en localStorage ======================
   let saveTimer: number | null = null;
   function scheduleSave(): void {
@@ -888,6 +1188,7 @@ export function mountMockup(app: HTMLElement): () => void {
       removeBg: l.removeBg,
       bgColor: l.bgColor,
       bgTolerance: l.bgTolerance,
+      lockAspect: l.lockAspect,
     }));
     const data = {
       v: 1,
@@ -945,6 +1246,7 @@ export function mountMockup(app: HTMLElement): () => void {
           removeBg: lraw.removeBg === true,
           bgColor: typeof lraw.bgColor === 'string' ? lraw.bgColor : '#FFFFFF',
           bgTolerance: num(lraw.bgTolerance, 0.12),
+          lockAspect: lraw.lockAspect !== false,
           render: null,
         };
         const m = /^L(\d+)$/.exec(id);
@@ -989,6 +1291,9 @@ export function mountMockup(app: HTMLElement): () => void {
     window.removeEventListener('resize', onResize);
     mobileMq.removeEventListener('change', placeExportActions);
     overlay.removeEventListener('wheel', onWheel);
+    stage.removeEventListener('wheel', onZoomWheel);
+    window.removeEventListener('keydown', onSpaceDown);
+    window.removeEventListener('keyup', onSpaceUp);
     pickers.forEach((p) => p.destroy());
     renderer?.dispose();
   };

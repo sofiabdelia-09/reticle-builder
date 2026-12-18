@@ -1149,7 +1149,8 @@ button.primary:hover {
   align-items: safe start;
   justify-content: safe start;
 }
-.pa-stage.pa-zoomed .pa-canvas-wrap {
+.pa-stage.pa-zoomed .pa-canvas-wrap,
+.pa-stage.pa-zoomed .mk-canvas-wrap {
   margin: auto;
 }
 
@@ -1363,6 +1364,34 @@ button.primary:hover {
 }
 .mk-overlay:active {
   cursor: grabbing;
+}
+
+/* valor editable junto al nombre del control (ancho/alto de la capa) */
+.control-row input[type="number"].mk-num {
+  width: 4.6rem;
+  flex: none;
+  padding: 0.2rem 0.4rem;
+  text-align: right;
+  color: var(--accent-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mk-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.mk-lock {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.38rem;
+  color: var(--muted);
+}
+.mk-lock.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .mk-disabled {

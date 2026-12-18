@@ -14,6 +14,7 @@ export interface Layer {
   scaleY: number; // factor sobre el alto natural
   rotation: number; // radianes
   opacity: number; // 0..1
+  lockAspect: boolean; // candado: ancho y alto se editan juntos en el panel
   removeBg: boolean; // quitar fondo de color sólido
   bgColor: string; // color de fondo a quitar (HEX)
   bgTolerance: number; // 0..1
@@ -39,8 +40,10 @@ export function halfSize(l: Layer): { hw: number; hh: number } {
 
 // Compone todas las capas (en orden de z, de atrás hacia adelante) sobre el
 // contexto dado, que debe estar dimensionado a la resolución de la prenda.
-export function drawLayers(ctx: CanvasRenderingContext2D, layers: Layer[]): void {
-  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+// Con `clear = false` no limpia el lienzo y respeta la transformación que ya
+// tenga el contexto (para exportar el diseño a otra escala / recorte).
+export function drawLayers(ctx: CanvasRenderingContext2D, layers: Layer[], clear = true): void {
+  if (clear) ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   for (const l of layers) {
     const w = l.nw * l.scaleX;
     const h = l.nh * l.scaleY;
