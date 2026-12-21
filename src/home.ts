@@ -23,6 +23,14 @@ const mockupIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
   <rect x="10" y="11" width="4" height="4" rx="0.5"/>
 </svg>`;
 
+const dtfIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3" y="3" width="18" height="18" rx="1.5"/>
+  <rect x="6" y="6" width="6" height="8" rx="0.5"/>
+  <rect x="14" y="6" width="4" height="4" rx="0.5"/>
+  <rect x="14" y="12" width="4" height="6" rx="0.5"/>
+  <rect x="6" y="16" width="6" height="2" rx="0.5"/>
+</svg>`;
+
 const soonIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
   <circle cx="12" cy="12" r="9"/>
   <path d="M12 8v8M8 12h8"/>
@@ -60,6 +68,12 @@ const TOOLS: ToolCard[] = [
     icon: mockupIcon,
     title: 'Generador de Mockups',
     desc: 'Subí la foto de tu prenda y diseñá encima con capas: el dibujo toma el relieve y las sombras de la tela. Exportá el render a PNG.',
+  },
+  {
+    href: '#/dtf',
+    icon: dtfIcon,
+    title: 'Optimizador DTF',
+    desc: 'Definí la plancha, cargá tus diseños en PNG con sus medidas y cantidades, y se acomodan solos ocupando el menor espacio. Exportá a 300 DPI.',
   },
   {
     icon: soonIcon,

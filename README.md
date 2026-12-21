@@ -24,6 +24,16 @@ Conversión en vivo entre formatos, selector visual y generación de paletas.
 - **Paleta:** colección manual persistida en el navegador (localStorage).
 - **Exportar paleta:** lista HEX, variables CSS, JSON y `.ase` (Adobe Swatch Exchange) para importar en Illustrator/Photoshop.
 
+### 🖨️ Optimizador DTF (`#/dtf`)
+Arma planchas para impresión DTF acomodando los diseños en el menor espacio posible.
+
+- **Plancha:** ancho a elección, con largo fijo o automático (rollo). Con largo fijo arma todas las planchas que hagan falta.
+- **Diseños:** PNG con medida real en cm (toma los DPI del archivo) y cantidad de copias por diseño.
+- **Acomodo:** separación y margen configurables, giro de 90° y recorte de bordes transparentes opcionales.
+- **Cobro por metro:** en rollo optimiza la cantidad de metros enteros (1,05 m se cobra como 2), con la opción de armar cada metro por separado. Cargando el precio calcula el costo total y el promedio por pieza.
+- **Espacios libres:** marca los huecos en blanco con su medida, para ver qué más entra.
+- **Exportar:** un PNG transparente por plancha, a tamaño real y 300 DPI, sin tope de largo.
+
 ## Stack
 
 - [Vite](https://vitejs.dev/) + TypeScript (vanilla, sin framework).

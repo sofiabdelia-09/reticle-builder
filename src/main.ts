@@ -4,6 +4,7 @@ import { mountReticulas } from './reticulas.ts';
 import { mountColorConverter } from './colorconverter.ts';
 import { mountPixelArt } from './pixelart.ts';
 import { mountMockup } from './mockup.ts';
+import { mountDtf } from './dtf.ts';
 
 const app = document.getElementById('app')!;
 let cleanup: (() => void) | null = null;
@@ -24,6 +25,8 @@ function route(): void {
     cleanup = mountPixelArt(app);
   } else if (path === '/mockup') {
     cleanup = mountMockup(app);
+  } else if (path === '/dtf') {
+    cleanup = mountDtf(app);
   } else {
     renderHome(app);
   }
