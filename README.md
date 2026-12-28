@@ -1,6 +1,6 @@
 # Design Toolbox
 
-Una suite de herramientas para diseñadores gráficos, 100% front-end y sin dependencias de runtime. Pensada para desplegarse como sitio estático (Vercel, Netlify, GitHub Pages, etc.).
+Una suite de herramientas para diseñadores gráficos, 100% front-end y casi sin dependencias de runtime. Pensada para desplegarse como sitio estático (Vercel, Netlify, GitHub Pages, etc.).
 
 > El repositorio se llama `reticle-builder` por su primera herramienta, pero el proyecto evolucionó a una caja de herramientas con navegación propia.
 
@@ -34,11 +34,20 @@ Arma planchas para impresión DTF acomodando los diseños en el menor espacio po
 - **Espacios libres:** marca los huecos en blanco con su medida, para ver qué más entra.
 - **Exportar:** un PNG transparente por plancha, a tamaño real y 300 DPI, sin tope de largo.
 
+### 👕 Estudio de Mockups 3D (`#/mockup`)
+Mockups de producto sobre modelos 3D generados en código, listos para vestir con tu diseño.
+
+- **Productos:** remera, buzo, gorra, taza, botella, lata, póster, almohadón, tote, mousepad, funda, celular, laptop, cuaderno, tarjetas y caja, con colores, materiales y variantes por producto.
+- **Diseño:** subí, arrastrá o pegá tu imagen; editor de capas (imagen, texto, formas) por zona imprimible, y arrastre del arte directo sobre el modelo.
+- **Escena:** vistas predefinidas, órbita libre, auto-rotación y varios fondos e iluminaciones.
+- **Exportar:** PNG/JPG/WebP en varios tamaños (con fondo transparente), pack de vistas en zip, video giratorio y sólo el diseño.
+- **Desde una foto (`#/mockup-foto`):** el modo anterior: subís la foto de tu prenda y el diseño toma su relieve y sus sombras.
+
 ## Stack
 
 - [Vite](https://vitejs.dev/) + TypeScript (vanilla, sin framework).
-- Cero dependencias de runtime — todo el render, las conversiones y los generadores de archivos (SVG, PNG, `.ase`) están hechos a mano.
-- Ruteo del lado del cliente por *hash* (`#/`, `#/reticulas`, `#/color`).
+- Casi sin dependencias de runtime: el render 2D, las conversiones y los generadores de archivos (SVG, PNG, `.ase`, zip) están hechos a mano. Las excepciones son `opentype.js` (Constructor de Fuentes) y `three` (Estudio 3D, en un chunk que sólo se baja al entrar a `#/mockup`).
+- Ruteo del lado del cliente por *hash* (`#/`, `#/reticulas`, `#/color`, `#/mockup`…).
 
 ## Desarrollo
 
@@ -69,6 +78,9 @@ src/
   colorconverter.ts  Herramienta Conversor de Color
     color.ts           Conversiones HEX/RGB/CMYK/HSL y armonías
     ase.ts             Generador de archivos .ase
+  mockup3d/          Estudio de Mockups 3D (three.js, carga bajo demanda)
+    products/          Un producto 3D por archivo
+  mockup.ts          Mockup desde una foto
   colorpicker.ts     Selector de color reutilizable (área SV + tono + alfa)
   style.css          Estilos globales (tema oscuro)
 ```

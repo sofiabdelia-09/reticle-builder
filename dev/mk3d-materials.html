@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>mk3d · kit de materiales</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #070b09; overflow: hidden; }
+      #host { position: fixed; inset: 0; }
+      #host canvas { display: block; width: 100%; height: 100%; }
+      .mk-label {
+        position: absolute; transform: translate(-50%, 0); pointer-events: none;
+        font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em;
+        color: #d7e6dd; background: rgba(7, 11, 9, 0.72); border: 1px solid rgba(51, 255, 136, 0.28);
+        padding: 4px 7px; border-radius: 5px; white-space: nowrap;
+      }
+      #help {
+        position: fixed; left: 10px; bottom: 8px; font: 11px ui-monospace, Menlo, monospace; color: #7d8f85;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="host"></div>
+    <div id="help">?kind= &amp;finish=ink|vinyl|gloss|emissive &amp;color=hex &amp;zoom= &amp;focus=sphere|cloth &amp;art=0 &amp;tm=aces|agx|neutral|none &amp;labels=0</div>
+    <script type="module" src="/src/mockup3d/devmaterials.ts"></script>
+  </body>
+</html>

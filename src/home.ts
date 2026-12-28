@@ -18,6 +18,10 @@ const pixelIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
   <rect x="3" y="8" width="5" height="5" rx="0.5" fill="currentColor" stroke="none"/>
 </svg>`;
 
+const fontIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5 7V5h14v2M12 5v14M9 19h6"/>
+</svg>`;
+
 const mockupIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
   <path d="M8 3 4 6l2 3 2-1v10h8V8l2 1 2-3-4-3-2 1a3 3 0 0 1-4 0z"/>
   <rect x="10" y="11" width="4" height="4" rx="0.5"/>
@@ -42,6 +46,10 @@ interface ToolCard {
   title: string;
   desc: string;
   soon?: boolean;
+  /** Texto de la insignia de la esquina (p. ej. "Nuevo"). */
+  badge?: string;
+  /** Tarjeta destacada: borde y halo con el acento. */
+  featured?: boolean;
 }
 
 const TOOLS: ToolCard[] = [
@@ -64,10 +72,18 @@ const TOOLS: ToolCard[] = [
     desc: 'Convertí imágenes a pixel art con paletas, editá celda por celda y exportá a SVG (rects) o PNG.',
   },
   {
+    href: '#/fonts',
+    icon: fontIcon,
+    title: 'Constructor de Fuentes',
+    desc: 'Arrastrá los SVGs de tus glifos y armá un archivo .otf: mapeo por nombre, vista previa y exportación.',
+  },
+  {
     href: '#/mockup',
     icon: mockupIcon,
-    title: 'Generador de Mockups',
-    desc: 'Subí la foto de tu prenda y diseñá encima con capas: el dibujo toma el relieve y las sombras de la tela. Exportá el render a PNG.',
+    title: 'Estudio de Mockups 3D',
+    desc: 'Vestí remeras, tazas, packaging y pantallas con tu diseño sobre modelos 3D. Elegí material y escena, y exportá imágenes en alta, packs de vistas o un video giratorio.',
+    badge: 'Nuevo',
+    featured: true,
   },
   {
     href: '#/dtf',
@@ -89,9 +105,10 @@ export function renderHome(app: HTMLElement): void {
       <div class="tool-icon">${t.icon}</div>
       <h2>${t.title}</h2>
       <p>${t.desc}</p>
-      ${t.soon ? '<span class="tool-badge">Pronto</span>' : ''}`;
+      ${t.soon ? '<span class="tool-badge">Pronto</span>' : ''}
+      ${t.badge ? `<span class="tool-badge is-new">${t.badge}</span>` : ''}`;
     return t.href
-      ? `<a class="tool-card" href="${t.href}">${inner}</a>`
+      ? `<a class="tool-card${t.featured ? ' is-featured' : ''}" href="${t.href}">${inner}</a>`
       : `<div class="tool-card is-soon">${inner}</div>`;
   }).join('');
 
