@@ -18,6 +18,10 @@ const pixelIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
   <rect x="3" y="8" width="5" height="5" rx="0.5" fill="currentColor" stroke="none"/>
 </svg>`;
 
+const fontIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M5 7V5h14v2M12 5v14M9 19h6"/>
+</svg>`;
+
 const mockupIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
   <path d="M8 3 4 6l2 3 2-1v10h8V8l2 1 2-3-4-3-2 1a3 3 0 0 1-4 0z"/>
   <rect x="10" y="11" width="4" height="4" rx="0.5"/>
@@ -62,6 +66,12 @@ const TOOLS: ToolCard[] = [
     icon: pixelIcon,
     title: 'Generador de Pixel Art',
     desc: 'Convertí imágenes a pixel art con paletas, editá celda por celda y exportá a SVG (rects) o PNG.',
+  },
+  {
+    href: '#/fonts',
+    icon: fontIcon,
+    title: 'Constructor de Fuentes',
+    desc: 'Arrastrá los SVGs de tus glifos y armá un archivo .otf: mapeo por nombre, vista previa y exportación.',
   },
   {
     href: '#/mockup',
