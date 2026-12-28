@@ -15,10 +15,17 @@ import { canStreamPng, encodePng } from './pngstream.ts';
 
 // Optimizador DTF: se define la plancha, se cargan diseños PNG con su tamaño
 // real y la cantidad de copias, y la herramienta los acomoda ocupando el menor
-// espacio posible. Exporta cada plancha como PNG transparente a 300 DPI.
+// espacio posible. Exporta cada plancha como PNG transparente a tamaño real.
 
 const SETTINGS_KEY = 'dt-dtf-settings';
 const PRINT_DPI = 300;
+// Exportación. Por defecto sale a 300 DPI, lo que piden las imprentas: una
+// mesa de 58 × 100 cm son 6850 × 11811 px, igual que un documento nuevo de
+// esa medida en Photoshop. A 300 DPI un cm son 118,11 px, así que el ancho
+// queda a un tercio de píxel de los 58 cm (57,997): es lo más cerca posible.
+// La opción "Medida exacta" exporta a 120 px por cm (304,8 DPI), donde
+// cualquier medida en milímetros cae en píxeles enteros.
+const EXACT_PX_PER_CM = 120;
 const CM_PER_IN = 2.54;
 const EXPORT_MAX_DIM = 16000; // tope por lado de un canvas (px)
 const EXPORT_MAX_AREA = 250e6; // tope de píxeles totales de un canvas
@@ -63,6 +70,7 @@ interface Settings {
   trim: boolean;
   light: boolean; // fondo claro en la vista previa
   showFree: boolean; // marcar los espacios en blanco con su tamaño
+  exact: boolean; // exportar a 120 px/cm (medida exacta) en vez de 300 DPI
 }
 
 const DEFAULTS: Settings = {
@@ -79,6 +87,7 @@ const DEFAULTS: Settings = {
   trim: true,
   light: true,
   showFree: true,
+  exact: false,
 };
 
 const TEMPLATE = `
@@ -90,8 +99,8 @@ const TEMPLATE = `
       </div>
       <div class="topbar-actions">
         <div class="export-actions" id="export-actions">
-          <button id="dtf-export-parts" type="button" title="Un PNG por cada metro, a 300 DPI y tamaño real" hidden>Descargar por metro</button>
-          <button id="dtf-export" type="button" class="primary" title="PNG transparente a 300 DPI, a tamaño real">Exportar PNG</button>
+          <button id="dtf-export-parts" type="button" title="Un PNG por cada metro, a tamaño real exacto" hidden>Descargar por metro</button>
+          <button id="dtf-export" type="button" class="primary" title="PNG transparente a tamaño real exacto">Exportar PNG</button>
         </div>
       </div>
     </header>
@@ -123,7 +132,7 @@ function loadSettings(): Settings {
         const v = raw[k];
         if (typeof v === 'number' && Number.isFinite(v) && v >= 0) s[k] = v;
       }
-      for (const k of ['auto', 'bill', 'split', 'rotate', 'trim', 'light', 'showFree'] as const) {
+      for (const k of ['auto', 'bill', 'split', 'rotate', 'trim', 'light', 'showFree', 'exact'] as const) {
         if (typeof raw[k] === 'boolean') s[k] = raw[k] as boolean;
       }
       if (!(s.width > 0)) s.width = DEFAULTS.width;
@@ -329,6 +338,7 @@ export function mountDtf(app: HTMLElement): () => void {
     sheetsEl.innerHTML = '';
     exportBtn.disabled = !has;
     renderExportButtons();
+    renderExportHint();
     if (!has) {
       freeBySheet = [];
       renderFreeList();
@@ -594,6 +604,16 @@ export function mountDtf(app: HTMLElement): () => void {
   }
 
   // ====================== panel de controles ======================
+  // function (no const): se usan al armar el panel, antes de llegar a la parte
+  // de exportación.
+  let renderExportHint: () => void = () => {};
+  function exportPxPerCm(): number {
+    return settings.exact ? EXACT_PX_PER_CM : PRINT_DPI / CM_PER_IN;
+  }
+  function exportDpi(): number {
+    return exportPxPerCm() * CM_PER_IN;
+  }
+
   function group(title: string): HTMLElement {
     const section = document.createElement('div');
     section.className = 'control-group';
@@ -809,6 +829,29 @@ export function mountDtf(app: HTMLElement): () => void {
         renderSheets();
       }),
     );
+
+    // --- Exportación ---
+    const gE = group('Exportación');
+    const exportHint = hint('');
+    renderExportHint = (): void => {
+      const k = exportPxPerCm();
+      const w = Math.max(1, Math.round(settings.width * k));
+      const unit = settings.auto ? settings.billCm : settings.height;
+      const h = Math.max(1, Math.round(unit * k));
+      exportHint.textContent = settings.exact
+        ? `Cada mesa de ${fmtEs(settings.width)} × ${fmtEs(unit)} cm sale de ${w} × ${h} px a 304,8 DPI: la medida da justa, pero el archivo no dice 300 DPI.`
+        : `Cada mesa de ${fmtEs(settings.width)} × ${fmtEs(unit)} cm sale de ${w} × ${h} px a 300 DPI, igual que un documento nuevo de esa medida en Photoshop.`;
+    };
+    gE.appendChild(
+      toggleRow('Medida exacta (304,8 DPI)', settings.exact, (v) => {
+        settings.exact = v;
+        saveSettings();
+        renderExportHint();
+        renderExportButtons();
+      }),
+    );
+    gE.appendChild(exportHint);
+    renderExportHint();
 
     // --- Espacios libres ---
     const gF = group('Espacios libres');
@@ -1066,20 +1109,17 @@ export function mountDtf(app: HTMLElement): () => void {
     if (parts > 0) {
       const total = result.sheets.reduce((a, s) => a + sheetLength(s), 0);
       exportPartsBtn.textContent = `Descargar por ${partWord()} (${parts})`;
-      exportPartsBtn.title = `${parts} archivos PNG, uno por ${partWord()}, a ${PRINT_DPI} DPI y tamaño real`;
+      exportPartsBtn.title = `${parts} archivos PNG, uno por ${partWord()}, a ${fmtEs(exportDpi())} DPI y tamaño real`;
       exportBtn.textContent = 'Descargar todo junto';
-      exportBtn.title = `Un solo PNG de ${fmtEs(result.sheets[0].width)} × ${fmtEs(total)} cm, a ${PRINT_DPI} DPI y tamaño real`;
+      exportBtn.title = `Un solo PNG de ${fmtEs(result.sheets[0].width)} × ${fmtEs(total)} cm, a ${fmtEs(exportDpi())} DPI`;
     } else {
       exportBtn.textContent = 'Exportar PNG';
-      exportBtn.title = `PNG transparente a ${PRINT_DPI} DPI, a tamaño real`;
+      exportBtn.title = `PNG transparente a ${fmtEs(exportDpi())} DPI, a tamaño real`;
     }
   }
 
-  // Lado de un archivo en píxeles. Se redondea hacia arriba: 58 cm a 300 DPI
-  // son 6850,39 px, y con 6850 el archivo mide 57,997 cm, que los programas
-  // muestran como "57,99" (y 200 cm como "199,99"). Con un píxel más nunca
-  // queda por debajo de la medida pedida; sobra menos de 0,1 mm.
-  const sizePx = (cm: number, k: number): number => Math.max(1, Math.ceil(cm * k - 1e-6));
+  // Lado de un archivo en píxeles: el entero más cercano a la medida.
+  const sizePx = (cm: number, k: number): number => Math.max(1, Math.round(cm * k));
 
   // Exporta por franjas con el codificador propio: sin tope de largo, siempre
   // a PRINT_DPI (salvo anchos enormes). Cada franja se dibuja en un canvas
@@ -1088,9 +1128,9 @@ export function mountDtf(app: HTMLElement): () => void {
     job: ExportJob,
     onProgress: (done: number) => void,
   ): Promise<{ blob: Blob; dpi: number } | null> {
-    const full = PRINT_DPI / CM_PER_IN;
+    const full = exportPxPerCm();
     const k = Math.min(full, STREAM_MAX_WIDTH / job.width);
-    const dpi = PRINT_DPI * (k / full);
+    const dpi = exportDpi() * (k / full);
     const W = sizePx(job.width, k);
     const topPx = Math.round((job.top ?? 0) * k);
     const H = sizePx(job.length, k);
@@ -1125,13 +1165,13 @@ export function mountDtf(app: HTMLElement): () => void {
   function jobBlobCanvas(job: ExportJob): Promise<{ blob: Blob; dpi: number } | null> {
     // píxeles para PRINT_DPI; si no entra en un canvas se baja la resolución
     // (nunca el tamaño físico)
-    const full = PRINT_DPI / CM_PER_IN;
+    const full = exportPxPerCm();
     const k = Math.min(
       full,
       EXPORT_MAX_DIM / Math.max(job.width, job.length),
       Math.sqrt(EXPORT_MAX_AREA / (job.width * job.length)),
     );
-    const dpi = PRINT_DPI * (k / full);
+    const dpi = exportDpi() * (k / full);
     const out = document.createElement('canvas');
     const topPx = Math.round((job.top ?? 0) * k);
     out.width = sizePx(job.width, k);
@@ -1175,7 +1215,7 @@ export function mountDtf(app: HTMLElement): () => void {
           failed = true;
           break;
         }
-        if (res.dpi < PRINT_DPI - 0.5) lowDpi = Math.round(res.dpi);
+        if (res.dpi < exportDpi() - 0.5) lowDpi = Math.round(res.dpi);
         const url = URL.createObjectURL(res.blob);
         const a = document.createElement('a');
         a.download = `dtf-${fmtEs(job.width)}x${fmtEs(job.length)}cm-${Math.round(res.dpi)}dpi${job.suffix}.png`;
@@ -1196,8 +1236,8 @@ export function mountDtf(app: HTMLElement): () => void {
       alert('No se pudo generar el PNG: es demasiado grande para este navegador. Probá bajarlo por partes.');
     } else if (lowDpi) {
       alert(
-        `El archivo es demasiado grande para exportarlo a ${PRINT_DPI} DPI en este navegador: salió al mismo tamaño pero a ${lowDpi} DPI. ` +
-          `Bajándolo por partes se mantienen los ${PRINT_DPI} DPI.`,
+        `El archivo es demasiado grande para exportarlo a resolución completa en este navegador: salió al mismo tamaño pero a ${lowDpi} DPI. ` +
+          `Bajándolo por partes se mantiene la resolución completa.`,
       );
     }
   }
