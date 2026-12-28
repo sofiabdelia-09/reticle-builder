@@ -46,6 +46,10 @@ interface ToolCard {
   title: string;
   desc: string;
   soon?: boolean;
+  /** Texto de la insignia de la esquina (p. ej. "Nuevo"). */
+  badge?: string;
+  /** Tarjeta destacada: borde y halo con el acento. */
+  featured?: boolean;
 }
 
 const TOOLS: ToolCard[] = [
@@ -76,8 +80,10 @@ const TOOLS: ToolCard[] = [
   {
     href: '#/mockup',
     icon: mockupIcon,
-    title: 'Generador de Mockups',
-    desc: 'Subí la foto de tu prenda y diseñá encima con capas: el dibujo toma el relieve y las sombras de la tela. Exportá el render a PNG.',
+    title: 'Estudio de Mockups 3D',
+    desc: 'Vestí remeras, tazas, packaging y pantallas con tu diseño sobre modelos 3D. Elegí material y escena, y exportá imágenes en alta, packs de vistas o un video giratorio.',
+    badge: 'Nuevo',
+    featured: true,
   },
   {
     href: '#/dtf',
@@ -99,9 +105,10 @@ export function renderHome(app: HTMLElement): void {
       <div class="tool-icon">${t.icon}</div>
       <h2>${t.title}</h2>
       <p>${t.desc}</p>
-      ${t.soon ? '<span class="tool-badge">Pronto</span>' : ''}`;
+      ${t.soon ? '<span class="tool-badge">Pronto</span>' : ''}
+      ${t.badge ? `<span class="tool-badge is-new">${t.badge}</span>` : ''}`;
     return t.href
-      ? `<a class="tool-card" href="${t.href}">${inner}</a>`
+      ? `<a class="tool-card${t.featured ? ' is-featured' : ''}" href="${t.href}">${inner}</a>`
       : `<div class="tool-card is-soon">${inner}</div>`;
   }).join('');
 

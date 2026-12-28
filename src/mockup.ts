@@ -57,6 +57,10 @@ const TEMPLATE = `
       <div class="topbar-left">
         <a class="back-link" href="#/">← Inicio</a>
         <h1>Generador de Mockups</h1>
+        <nav class="mk-switch" aria-label="Modo del generador de mockups">
+          <a href="#/mockup" title="Productos 3D listos para vestir con tu diseño"><span class="mk-long">Estudio 3D</span><span class="mk-short">3D</span></a>
+          <a href="#/mockup-foto" class="is-active" aria-current="page" title="Diseñá sobre la foto de tu propia prenda"><span class="mk-long">Desde una foto</span><span class="mk-short">Foto</span></a>
+        </nav>
       </div>
       <div class="topbar-actions">
         <div class="export-actions" id="export-actions">

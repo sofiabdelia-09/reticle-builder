@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Estudio 3D — arnés de desarrollo</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #070b09; overflow: hidden; }
+      #stage { position: fixed; inset: 0; }
+    </style>
+  </head>
+  <body>
+    <!-- Página de desarrollo del motor 3D (no se despliega: vite build sólo empaqueta index.html).
+         Parámetros: product, view, scene, bg=transparent|#hex|#hex,#hex, art=demo|none|grid, opt.<id>=<valor>,
+         rot=<grados>, shadow, refl, light, exp, fov, auto=1. product=geolab&opt.item=… prueba geo.ts.
+         Guía para escribir productos: src/mockup3d/PRODUCTOS.md -->
+    <div id="stage"></div>
+    <script type="module" src="/src/mockup3d/devharness.ts"></script>
+  </body>
+</html>
