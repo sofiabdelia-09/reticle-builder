@@ -90,6 +90,7 @@ const TEMPLATE = `
       </div>
       <div class="topbar-actions">
         <div class="export-actions" id="export-actions">
+          <button id="dtf-export-parts" type="button" title="Un PNG por cada metro, a 300 DPI y tamaño real" hidden>Descargar por metro</button>
           <button id="dtf-export" type="button" class="primary" title="PNG transparente a 300 DPI, a tamaño real">Exportar PNG</button>
         </div>
       </div>
@@ -181,6 +182,7 @@ export function mountDtf(app: HTMLElement): () => void {
   const info = app.querySelector<HTMLElement>('#dtf-info')!;
   const controls = app.querySelector<HTMLElement>('#dtf-controls')!;
   const exportBtn = app.querySelector<HTMLButtonElement>('#dtf-export')!;
+  const exportPartsBtn = app.querySelector<HTMLButtonElement>('#dtf-export-parts')!;
 
   const settings = loadSettings();
   const designs: Design[] = [];
@@ -303,11 +305,18 @@ export function mountDtf(app: HTMLElement): () => void {
     const d = byId(p.id);
     if (!d) return;
     const b = srcBox(d);
+    // La caja se ajusta a píxeles enteros: así un diseño que va a su tamaño
+    // original se copia píxel a píxel, sin el desenfoque de caer a mitad de
+    // un píxel, y su medida impresa queda exacta (error < medio píxel).
+    const x0 = Math.round(p.x * k);
+    const y0 = Math.round(p.y * k);
+    const pw = Math.max(1, Math.round(p.w * k));
+    const ph = Math.max(1, Math.round(p.h * k));
     ctx.save();
-    ctx.translate((p.x + p.w / 2) * k, (p.y + p.h / 2) * k);
+    ctx.translate(x0 + pw / 2, y0 + ph / 2);
     // tamaño sin girar: si está girada, los lados de la caja van invertidos
-    const w = (p.rotated ? p.h : p.w) * k;
-    const h = (p.rotated ? p.w : p.h) * k;
+    const w = p.rotated ? ph : pw;
+    const h = p.rotated ? pw : ph;
     if (p.rotated) ctx.rotate(Math.PI / 2);
     ctx.drawImage(d.img, b.x, b.y, b.w, b.h, -w / 2, -h / 2, w, h);
     ctx.restore();
@@ -319,6 +328,7 @@ export function mountDtf(app: HTMLElement): () => void {
     sheetsEl.hidden = !has;
     sheetsEl.innerHTML = '';
     exportBtn.disabled = !has;
+    renderExportButtons();
     if (!has) {
       freeBySheet = [];
       renderFreeList();
@@ -975,19 +985,115 @@ export function mountDtf(app: HTMLElement): () => void {
   });
 
   // ====================== exportación ======================
+  // Un archivo a exportar: una porción de lo armado, con sus piezas ya
+  // llevadas a coordenadas de ese archivo.
+  interface ExportJob {
+    width: number; // cm
+    length: number; // cm
+    placements: Placement[];
+    suffix: string; // se agrega al nombre del archivo
+    // Para un tramo de un rollo continuo: dónde empieza dentro del rollo. Las
+    // piezas quedan en coordenadas del rollo y el corte se hace en píxeles
+    // sobre el archivo completo, así en la unión no se pierde ninguna fila
+    // (como cada tramo se redondea hacia arriba, puede repetirse una).
+    top?: number; // cm
+  }
+
+  // En cuántas partes se puede bajar lo armado (0 = sólo como un archivo):
+  // las planchas o metros separados, o los tramos de un rollo continuo.
+  function partCount(): number {
+    if (result.sheets.length > 1) return result.sheets.length;
+    if (billing() && result.sheets.length === 1) {
+      const units = billedUnits(result.sheets[0].height);
+      return units > 1 ? units : 0;
+    }
+    return 0;
+  }
+  const partWord = (): string => (settings.auto ? (settings.billCm === 100 ? 'metro' : 'tramo') : 'plancha');
+
+  // Todo en un solo archivo: las planchas (o metros) van una debajo de otra.
+  function joinedJob(): ExportJob {
+    const placements: Placement[] = [];
+    let offset = 0;
+    for (const sheet of result.sheets) {
+      for (const p of sheet.placements) placements.push({ ...p, y: p.y + offset });
+      offset += sheetLength(sheet);
+    }
+    return { width: result.sheets[0].width, length: offset, placements, suffix: '' };
+  }
+
+  // Un archivo por parte. Con planchas o metros separados es cada plancha;
+  // con rollo continuo se corta el rollo en cada tramo de cobro.
+  function partJobs(): ExportJob[] {
+    const word = partWord();
+    if (result.sheets.length > 1) {
+      return result.sheets.map((sheet, i) => ({
+        width: sheet.width,
+        length: sheetLength(sheet),
+        placements: sheet.placements,
+        suffix: `-${word}${i + 1}`,
+      }));
+    }
+    const sheet = result.sheets[0];
+    const step = settings.billCm;
+    const jobs: ExportJob[] = [];
+    for (let u = 0; u < partCount(); u++) {
+      const top = u * step;
+      jobs.push({
+        width: sheet.width,
+        length: step,
+        placements: sheet.placements.filter((p) => p.y + p.h > top && p.y < top + step),
+        suffix: `-${word}${u + 1}`,
+        top,
+      });
+    }
+    return jobs;
+  }
+
+  // Piezas de un rollo continuo que quedan partidas entre dos tramos.
+  function crossingPieces(): number {
+    if (result.sheets.length !== 1 || !billing()) return 0;
+    const step = settings.billCm;
+    return result.sheets[0].placements.filter(
+      (p) => Math.floor((p.y + 1e-6) / step) !== Math.floor((p.y + p.h - 1e-6) / step),
+    ).length;
+  }
+
+  function renderExportButtons(): void {
+    const parts = partCount();
+    exportPartsBtn.hidden = parts === 0;
+    exportPartsBtn.disabled = parts === 0;
+    if (parts > 0) {
+      const total = result.sheets.reduce((a, s) => a + sheetLength(s), 0);
+      exportPartsBtn.textContent = `Descargar por ${partWord()} (${parts})`;
+      exportPartsBtn.title = `${parts} archivos PNG, uno por ${partWord()}, a ${PRINT_DPI} DPI y tamaño real`;
+      exportBtn.textContent = 'Descargar todo junto';
+      exportBtn.title = `Un solo PNG de ${fmtEs(result.sheets[0].width)} × ${fmtEs(total)} cm, a ${PRINT_DPI} DPI y tamaño real`;
+    } else {
+      exportBtn.textContent = 'Exportar PNG';
+      exportBtn.title = `PNG transparente a ${PRINT_DPI} DPI, a tamaño real`;
+    }
+  }
+
+  // Lado de un archivo en píxeles. Se redondea hacia arriba: 58 cm a 300 DPI
+  // son 6850,39 px, y con 6850 el archivo mide 57,997 cm, que los programas
+  // muestran como "57,99" (y 200 cm como "199,99"). Con un píxel más nunca
+  // queda por debajo de la medida pedida; sobra menos de 0,1 mm.
+  const sizePx = (cm: number, k: number): number => Math.max(1, Math.ceil(cm * k - 1e-6));
+
   // Exporta por franjas con el codificador propio: sin tope de largo, siempre
   // a PRINT_DPI (salvo anchos enormes). Cada franja se dibuja en un canvas
   // chico desplazado, así nunca existe el lienzo completo en memoria.
-  async function sheetBlobStreamed(
-    sheet: Sheet,
-    length: number,
+  async function jobBlobStreamed(
+    job: ExportJob,
     onProgress: (done: number) => void,
   ): Promise<{ blob: Blob; dpi: number } | null> {
     const full = PRINT_DPI / CM_PER_IN;
-    const k = Math.min(full, STREAM_MAX_WIDTH / sheet.width);
+    const k = Math.min(full, STREAM_MAX_WIDTH / job.width);
     const dpi = PRINT_DPI * (k / full);
-    const W = Math.max(1, Math.round(sheet.width * k));
-    const H = Math.max(1, Math.round(length * k));
+    const W = sizePx(job.width, k);
+    const topPx = Math.round((job.top ?? 0) * k);
+    const H = sizePx(job.length, k);
     const strip = document.createElement('canvas');
     strip.width = W;
     strip.height = STRIP_ROWS;
@@ -1002,9 +1108,10 @@ export function mountDtf(app: HTMLElement): () => void {
       (y, h) => {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, W, STRIP_ROWS);
-        ctx.setTransform(1, 0, 0, 1, 0, -y);
-        for (const p of sheet.placements) {
-          if ((p.y + p.h) * k < y - 1 || p.y * k > y + h + 1) continue; // fuera de la franja
+        const y0 = topPx + y;
+        ctx.setTransform(1, 0, 0, 1, 0, -y0);
+        for (const p of job.placements) {
+          if ((p.y + p.h) * k < y0 - 1 || p.y * k > y0 + h + 1) continue; // fuera de la franja
           drawPlacement(ctx, p, k);
         }
         return ctx.getImageData(0, 0, W, h).data;
@@ -1014,23 +1121,26 @@ export function mountDtf(app: HTMLElement): () => void {
     return { blob, dpi };
   }
 
-  function sheetBlob(sheet: Sheet, length: number): Promise<{ blob: Blob; dpi: number } | null> {
-    // píxeles para PRINT_DPI; si la plancha no entra en un canvas se baja la
-    // resolución (nunca el tamaño físico)
+  // Respaldo para navegadores sin CompressionStream: un canvas entero.
+  function jobBlobCanvas(job: ExportJob): Promise<{ blob: Blob; dpi: number } | null> {
+    // píxeles para PRINT_DPI; si no entra en un canvas se baja la resolución
+    // (nunca el tamaño físico)
     const full = PRINT_DPI / CM_PER_IN;
     const k = Math.min(
       full,
-      EXPORT_MAX_DIM / Math.max(sheet.width, length),
-      Math.sqrt(EXPORT_MAX_AREA / (sheet.width * length)),
+      EXPORT_MAX_DIM / Math.max(job.width, job.length),
+      Math.sqrt(EXPORT_MAX_AREA / (job.width * job.length)),
     );
     const dpi = PRINT_DPI * (k / full);
     const out = document.createElement('canvas');
-    out.width = Math.max(1, Math.round(sheet.width * k));
-    out.height = Math.max(1, Math.round(length * k));
+    const topPx = Math.round((job.top ?? 0) * k);
+    out.width = sizePx(job.width, k);
+    out.height = sizePx(job.length, k);
     const ctx = out.getContext('2d');
     if (!ctx) return Promise.resolve(null);
     ctx.imageSmoothingQuality = 'high';
-    for (const p of sheet.placements) drawPlacement(ctx, p, k);
+    ctx.translate(0, -topPx);
+    for (const p of job.placements) drawPlacement(ctx, p, k);
     return new Promise((resolve) => {
       out.toBlob(async (blob) => {
         if (!blob) {
@@ -1043,23 +1153,24 @@ export function mountDtf(app: HTMLElement): () => void {
     });
   }
 
-  async function exportPNG(): Promise<void> {
-    if (!result.sheets.length) return;
+  let exporting = false;
+  async function exportJobs(jobs: ExportJob[], btn: HTMLButtonElement): Promise<void> {
+    if (!jobs.length || exporting) return;
+    exporting = true;
     exportBtn.disabled = true;
-    const label = exportBtn.textContent;
-    exportBtn.textContent = 'Exportando…';
+    exportPartsBtn.disabled = true;
     let lowDpi = 0;
     let failed = false;
     try {
-      for (let i = 0; i < result.sheets.length; i++) {
-        const sheet = result.sheets[i];
-        const length = sheetLength(sheet);
-        const prefix = result.sheets.length > 1 ? `Plancha ${i + 1}: ` : 'Exportando… ';
+      for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i];
+        const prefix = jobs.length > 1 ? `${i + 1} de ${jobs.length}: ` : 'Exportando… ';
+        btn.textContent = `${prefix}0%`;
         const res = canStreamPng
-          ? await sheetBlobStreamed(sheet, length, (done) => {
-              exportBtn.textContent = `${prefix}${Math.round(done * 100)}%`;
+          ? await jobBlobStreamed(job, (done) => {
+              btn.textContent = `${prefix}${Math.round(done * 100)}%`;
             })
-          : await sheetBlob(sheet, length);
+          : await jobBlobCanvas(job);
         if (!res) {
           failed = true;
           break;
@@ -1067,30 +1178,47 @@ export function mountDtf(app: HTMLElement): () => void {
         if (res.dpi < PRINT_DPI - 0.5) lowDpi = Math.round(res.dpi);
         const url = URL.createObjectURL(res.blob);
         const a = document.createElement('a');
-        const suffix = splitMode() ? `-metro${i + 1}` : result.sheets.length > 1 ? `-plancha${i + 1}` : '';
-        a.download = `dtf-${fmtEs(sheet.width)}x${fmtEs(length)}cm-${Math.round(res.dpi)}dpi${suffix}.png`;
+        a.download = `dtf-${fmtEs(job.width)}x${fmtEs(job.length)}cm-${Math.round(res.dpi)}dpi${job.suffix}.png`;
         a.href = url;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 2000);
         // pausa entre descargas: los navegadores descartan clics encadenados
-        if (i < result.sheets.length - 1) await new Promise((r) => setTimeout(r, 400));
+        if (i < jobs.length - 1) await new Promise((r) => setTimeout(r, 400));
       }
     } catch {
       failed = true;
     } finally {
-      exportBtn.textContent = label;
-      exportBtn.disabled = false;
+      exporting = false;
+      exportBtn.disabled = !result.sheets.length;
+      renderExportButtons();
     }
     if (failed) {
-      alert('No se pudo generar el PNG: la plancha es demasiado grande para este navegador. Probá con un largo fijo más corto.');
+      alert('No se pudo generar el PNG: es demasiado grande para este navegador. Probá bajarlo por partes.');
     } else if (lowDpi) {
       alert(
-        `La plancha es demasiado larga para exportarla a ${PRINT_DPI} DPI en un solo archivo: salió al mismo tamaño pero a ${lowDpi} DPI. ` +
-          `Para mantener ${PRINT_DPI} DPI, desactivá "Largo automático" y usá un largo fijo de hasta ${Math.floor((EXPORT_MAX_DIM / (PRINT_DPI / CM_PER_IN)) / 5) * 5} cm: se arman varias planchas.`,
+        `El archivo es demasiado grande para exportarlo a ${PRINT_DPI} DPI en este navegador: salió al mismo tamaño pero a ${lowDpi} DPI. ` +
+          `Bajándolo por partes se mantienen los ${PRINT_DPI} DPI.`,
       );
     }
   }
-  exportBtn.addEventListener('click', () => void exportPNG());
+
+  exportBtn.addEventListener('click', () => {
+    if (result.sheets.length) void exportJobs([joinedJob()], exportBtn);
+  });
+  exportPartsBtn.addEventListener('click', () => {
+    if (!partCount()) return;
+    const cut = crossingPieces();
+    if (
+      cut > 0 &&
+      !confirm(
+        `${cut} pieza${cut === 1 ? ' queda cortada' : 's quedan cortadas'} entre dos ${partWord()}s al separar los archivos.\n\n` +
+          `Para que ninguna cruce, cancelá y activá "Cada tramo por separado". ¿Descargar igual?`,
+      )
+    ) {
+      return;
+    }
+    void exportJobs(partJobs(), exportPartsBtn);
+  });
 
   // ====================== responsive / cleanup ======================
   const exportActions = app.querySelector<HTMLElement>('#export-actions')!;
