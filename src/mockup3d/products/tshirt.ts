@@ -9,7 +9,8 @@
 // pespunte, ribete acanalado, costuras de sisa) se apoyan exactos encima.
 
 import * as THREE from 'three';
-import type { CameraView, OptionValue, PrintArea, ProductDef } from '../types';
+import type { CameraView, GuideLine, OptionValue, PrintArea, ProductDef } from '../types';
+import { placementsCm } from '../types';
 import { disposeTree, fbm3, inflate, mirrorOutline, recomputeNormals, setArtUvPlanar, setShadows, tubeAlong } from '../geo';
 import type { Vec2 } from '../geo';
 
@@ -665,32 +666,35 @@ function areas(): PrintArea[] {
     ctx.moveTo(w / 2, 0);
     ctx.lineTo(w / 2, h);
     ctx.stroke();
-    // Altura de axilas: debajo de esta línea el estampado ya cae sobre la panza.
-    ctx.beginPath();
-    ctx.moveTo(0, 13 * cm);
-    ctx.lineTo(w, 13 * cm);
-    ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(34, 211, 238, .9)';
     ctx.font = `${Math.round(w / 42)}px system-ui, sans-serif`;
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('línea de axilas', 2 * cm, 13 * cm - w / 200);
     ctx.textBaseline = 'top';
     ctx.fillText(label, 2 * cm, 2 * cm);
-    if (label.startsWith('Frente')) {
-      // Escudo: 9 × 9 cm sobre el pecho izquierdo de quien la usa.
-      ctx.strokeStyle = 'rgba(51, 255, 136, .8)';
-      ctx.setLineDash([w / 90, w / 110]);
-      ctx.strokeRect(w - 12.5 * cm, 3 * cm, 9 * cm, 9 * cm);
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(51, 255, 136, .9)';
-      ctx.fillText('escudo', w - 12 * cm, 12.4 * cm);
-    }
     ctx.restore();
   };
+  const cmArea = { w: 30, h: 40 };
+  // Altura de axilas: debajo de esta línea el estampado ya cae sobre la panza.
+  const guides: GuideLine[] = [
+    { id: 'armpit', label: 'Línea de axilas', axis: 'y', pos: 13 / 40 },
+  ];
+  // Medidas habituales de estampado. El "izquierdo" es el de quien la usa:
+  // de frente queda a la derecha.
+  const front = placementsCm(cmArea, [
+    { id: 'crest', label: 'Escudo', x: 17.5, y: 3, w: 9, h: 9 },
+    { id: 'crest-r', label: 'Escudo derecho', x: 3.5, y: 3, w: 9, h: 9 },
+    { id: 'chest', label: 'Pecho centro', x: 5, y: 3, w: 20, h: 9 },
+    { id: 'big', label: 'Estampa grande', x: 2, y: 3, w: 26, h: 30 },
+    { id: 'hem', label: 'Ruedo', x: 17.5, y: 32, w: 9, h: 6 },
+  ]);
+  const back = placementsCm(cmArea, [
+    { id: 'nape', label: 'Nuca', x: 11, y: 1.5, w: 8, h: 4 },
+    { id: 'upper', label: 'Espalda alta', x: 3, y: 3, w: 24, h: 9 },
+    { id: 'big', label: 'Espalda grande', x: 2, y: 3, w: 26, h: 33 },
+  ]);
   return [
-    { id: 'front', label: 'Frente', width: 1536, height: 2048, physicalCm: { w: 30, h: 40 }, drawGuide: guide('Frente · 30 × 40 cm') },
-    { id: 'back', label: 'Espalda', width: 1536, height: 2048, physicalCm: { w: 30, h: 40 }, drawGuide: guide('Espalda · 30 × 40 cm') },
+    { id: 'front', label: 'Frente', width: 1536, height: 2048, physicalCm: cmArea, drawGuide: guide('Frente · 30 × 40 cm'), placements: front, guides },
+    { id: 'back', label: 'Espalda', width: 1536, height: 2048, physicalCm: cmArea, drawGuide: guide('Espalda · 30 × 40 cm'), placements: back, guides },
   ];
 }
 

@@ -27,6 +27,38 @@ export interface PrintArea {
   /** Dibujo opcional de guías en el editor 2D (silueta, zona segura, asa…).
    *  Se dibuja por encima del arte, sólo en el editor; nunca va a la textura. */
   drawGuide?: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+  /** Subzonas con nombre ("Escudo", "Pecho centro"…): el editor las ofrece
+   *  como ubicaciones de un clic, alinea respecto de ellas y las usa de imán. */
+  placements?: Placement[];
+  /** Líneas de referencia con nombre ("Línea de axilas"): imán + alinear. */
+  guides?: GuideLine[];
+}
+
+/** Subzona rectangular dentro de una zona imprimible. Coordenadas
+ *  normalizadas 0..1 respecto de la zona (x a la derecha, y hacia abajo). */
+export interface Placement {
+  id: string;
+  label: string; // español
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Línea de referencia: `axis: 'x'` es vertical (posición en x), 'y' horizontal. */
+export interface GuideLine {
+  id: string;
+  label: string;
+  axis: 'x' | 'y';
+  pos: number; // 0..1 respecto de la zona
+}
+
+/** Arma subzonas a partir de medidas en cm (más cómodo al definir un producto). */
+export function placementsCm(
+  area: { w: number; h: number },
+  items: { id: string; label: string; x: number; y: number; w: number; h: number }[],
+): Placement[] {
+  return items.map((p) => ({ id: p.id, label: p.label, x: p.x / area.w, y: p.y / area.h, w: p.w / area.w, h: p.h / area.h }));
 }
 
 // ----------------------------------------------------------- materiales ----

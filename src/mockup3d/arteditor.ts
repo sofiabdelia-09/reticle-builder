@@ -4,7 +4,7 @@
 // el motor 3D como textura y la vista interactiva (que dibuja ESE mismo lienzo
 // final, así lo que se ve en el editor es exactamente lo que se imprime).
 import './arteditor.css';
-import type { ArtAreaState, ArtEditor, ArtEditorInit, PrintArea } from './types.ts';
+import type { ArtAreaState, ArtEditor, ArtEditorInit, Placement, PrintArea } from './types.ts';
 import { removeSolidBackground } from '../mockupbg.ts';
 import { createColorPicker } from '../colorpicker.ts';
 
@@ -714,6 +714,7 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
   const listEl = el('div', 'ae-layers');
   const propsEl = el('div', 'ae-props');
   const zoneEl = el('section', 'control-group ae-group');
+  const placeEl = el('section', 'control-group ae-group');
   const fileInput = el('input');
   fileInput.type = 'file';
   fileInput.accept = 'image/png,image/jpeg,image/svg+xml,image/webp,image/gif';
@@ -726,7 +727,7 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
   });
   const listTitle = el('h2', undefined, 'Capas');
   listWrap.append(listTitle, listEl);
-  panel.append(tabsEl, addEl, listWrap, propsEl, zoneEl, fileInput);
+  panel.append(tabsEl, addEl, listWrap, placeEl, propsEl, zoneEl, fileInput);
   init.panelHost.appendChild(panel);
 
   const addBtn = (ic: string, label: string, title: string, fn: () => void): HTMLButtonElement => {
@@ -748,6 +749,26 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
   const areaOf = (id: string): PrintArea | undefined => areas.find((a) => a.id === id);
   const curArea = (): PrintArea | undefined => areaOf(active);
   const cur = (): ArtAreaData | undefined => st[active];
+  // Subzona de referencia por zona (null = la zona completa): las acciones
+  // de alinear/ajustar operan respecto de ella.
+  const refByArea: Record<string, string | null> = {};
+  let hoverRef: string | null = null;
+  const refPlacement = (): Placement | null => {
+    const a = curArea();
+    const id = refByArea[active];
+    return (a && id && a.placements?.find((p) => p.id === id)) || null;
+  };
+  const placementRect = (a: PrintArea, p: Placement): { x: number; y: number; w: number; h: number } => ({
+    x: p.x * a.width,
+    y: p.y * a.height,
+    w: p.w * a.width,
+    h: p.h * a.height,
+  });
+  const refRect = (): { x: number; y: number; w: number; h: number } => {
+    const a = curArea()!;
+    const p = refPlacement();
+    return p ? placementRect(a, p) : { x: 0, y: 0, w: a.width, h: a.height };
+  };
   const sel = (): ArtLayer | null => {
     const s = cur();
     const id = selByArea[active];
@@ -1132,6 +1153,54 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
       ctx.restore();
     }
 
+    // Subzonas y líneas de referencia con nombre.
+    if (a.placements?.length || a.guides?.length) {
+      const refId = refByArea[active] ?? null;
+      ctx.save();
+      ctx.font = '600 11px system-ui, sans-serif';
+      ctx.textBaseline = 'bottom';
+      for (const g of a.guides ?? []) {
+        ctx.setLineDash([2, 4]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(34,211,238,0.55)';
+        ctx.fillStyle = 'rgba(34,211,238,0.85)';
+        ctx.beginPath();
+        if (g.axis === 'x') {
+          const x = Math.round(ox + g.pos * W) + 0.5;
+          ctx.moveTo(x, oy);
+          ctx.lineTo(x, oy + H);
+        } else {
+          const y = Math.round(oy + g.pos * H) + 0.5;
+          ctx.moveTo(ox, y);
+          ctx.lineTo(ox + W, y);
+          if (W > 220) ctx.fillText(g.label.toLowerCase(), ox + 8, y - 3);
+        }
+        ctx.stroke();
+      }
+      for (const p of a.placements ?? []) {
+        const on = p.id === refId;
+        const hot = p.id === hoverRef;
+        if (!on && !hot && W < 160) continue;
+        const rx = Math.round(ox + p.x * W) + 0.5;
+        const ry = Math.round(oy + p.y * H) + 0.5;
+        const rw = Math.round(p.w * W);
+        const rh = Math.round(p.h * H);
+        ctx.setLineDash(on ? [] : [4, 4]);
+        ctx.lineWidth = on ? 1.5 : 1;
+        ctx.strokeStyle = on ? 'rgba(51,255,136,0.95)' : hot ? 'rgba(51,255,136,0.8)' : 'rgba(51,255,136,0.28)';
+        if (on || hot) {
+          ctx.fillStyle = 'rgba(51,255,136,0.07)';
+          ctx.fillRect(rx, ry, rw, rh);
+        }
+        ctx.strokeRect(rx, ry, rw, rh);
+        if (on || hot) {
+          ctx.fillStyle = 'rgba(51,255,136,0.95)';
+          ctx.fillText(p.label.toLowerCase(), rx + 2, ry - 3);
+        }
+      }
+      ctx.restore();
+    }
+
     // Borde de la zona imprimible.
     ctx.save();
     ctx.lineWidth = 1;
@@ -1510,6 +1579,7 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
   function quick(l: ArtLayer, act: QuickAction): void {
     const a = curArea();
     if (!a) return;
+    const r = refRect();
     const resizeTo = (k: number): void => {
       if (l.type === 'text') {
         l.size *= k;
@@ -1521,30 +1591,30 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
     };
     if (act === 'contain' || act === 'cover') {
       const { hx, hy } = halfExtent(l);
-      const kx = a.width / (hx * 2);
-      const ky = a.height / (hy * 2);
+      const kx = r.w / (hx * 2);
+      const ky = r.h / (hy * 2);
       resizeTo(act === 'contain' ? Math.min(kx, ky) : Math.max(kx, ky));
-      l.x = a.width / 2;
-      l.y = a.height / 2;
+      l.x = r.x + r.w / 2;
+      l.y = r.y + r.h / 2;
     } else if (act === 'stretch') {
       // Llenar: la capa ocupa exactamente la zona (para estampados all-over).
       l.rotation = 0;
       if (l.type === 'text') {
-        resizeTo(Math.min(a.width / l.w, a.height / l.h));
+        resizeTo(Math.min(r.w / l.w, r.h / l.h));
       } else {
-        l.w = a.width;
-        l.h = a.height;
+        l.w = r.w;
+        l.h = r.h;
       }
-      l.x = a.width / 2;
-      l.y = a.height / 2;
+      l.x = r.x + r.w / 2;
+      l.y = r.y + r.h / 2;
     } else {
       const { hx, hy } = halfExtent(l);
-      if (act === 'centerH') l.x = a.width / 2;
-      if (act === 'centerV') l.y = a.height / 2;
-      if (act === 'alignL') l.x = hx;
-      if (act === 'alignR') l.x = a.width - hx;
-      if (act === 'alignT') l.y = hy;
-      if (act === 'alignB') l.y = a.height - hy;
+      if (act === 'centerH') l.x = r.x + r.w / 2;
+      if (act === 'centerV') l.y = r.y + r.h / 2;
+      if (act === 'alignL') l.x = r.x + hx;
+      if (act === 'alignR') l.x = r.x + r.w - hx;
+      if (act === 'alignT') l.y = r.y + hy;
+      if (act === 'alignB') l.y = r.y + r.h - hy;
     }
     invalidate();
     commit();
@@ -1555,6 +1625,12 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
     const a = curArea()!;
     const xs = [0, a.width / 2, a.width];
     const ys = [0, a.height / 2, a.height];
+    for (const p of a.placements ?? []) {
+      const r = placementRect(a, p);
+      xs.push(r.x, r.x + r.w / 2, r.x + r.w);
+      ys.push(r.y, r.y + r.h / 2, r.y + r.h);
+    }
+    for (const g of a.guides ?? []) (g.axis === 'x' ? xs : ys).push(g.pos * (g.axis === 'x' ? a.width : a.height));
     for (const l of cur()!.layers) {
       if (l === skip || l.hidden || (l.type === 'image' && l.tile)) continue;
       const { hx, hy } = halfExtent(l);
@@ -2606,6 +2682,90 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
     }
   }
 
+  // Ubicaciones de un clic: elegir una subzona la deja como referencia de las
+  // acciones de alinear y, si hay una capa, la encaja centrada adentro.
+  function buildPlacements(a: PrintArea, s: ArtAreaData): void {
+    placeEl.replaceChildren();
+    placeEl.hidden = !a.placements?.length && !a.guides?.length;
+    if (placeEl.hidden) return;
+    const target = (): ArtLayer | null => sel() ?? [...s.layers].reverse().find((l) => !l.hidden && !l.locked) ?? null;
+    const chipBtn = (label: string, title: string, on: boolean, fn: () => void): HTMLButtonElement => {
+      const b = el('button', `ae-place${on ? ' is-on' : ''}`, label);
+      b.type = 'button';
+      b.title = title;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    if (a.placements?.length) {
+      placeEl.appendChild(el('h2', undefined, 'Ubicación'));
+      const wrap = el('div', 'ae-places');
+      const refId = refByArea[active] ?? null;
+      wrap.appendChild(
+        chipBtn('Zona completa', 'Alinear respecto de toda la zona', !refId, () => {
+          refByArea[active] = null;
+          requestDraw();
+          buildZone();
+        }),
+      );
+      for (const p of a.placements) {
+        const cm = `${fmtCm(p.w * a.physicalCm.w)} × ${fmtCm(p.h * a.physicalCm.h)} cm`;
+        const b = chipBtn(p.label, `Ubicar el diseño en «${p.label}» (${cm})`, p.id === refId, () => {
+          refByArea[active] = p.id;
+          hoverRef = null;
+          const l = target();
+          if (l) {
+            select(l.id);
+            quick(l, 'contain');
+          } else requestDraw();
+          buildZone();
+        });
+        b.addEventListener('pointerenter', () => {
+          hoverRef = p.id;
+          requestDraw();
+        });
+        b.addEventListener('pointerleave', () => {
+          if (hoverRef === p.id) hoverRef = null;
+          requestDraw();
+        });
+        wrap.appendChild(b);
+      }
+      placeEl.appendChild(wrap);
+      const rp = refPlacement();
+      placeEl.appendChild(
+        el('p', 'ae-hint', rp ? `Centrar, alinear y ajustar ahora van respecto de «${rp.label}».` : 'Elegí una ubicación y el diseño se acomoda solo ahí adentro.'),
+      );
+    }
+    if (a.guides?.length) {
+      placeEl.appendChild(el('p', 'ae-place-title', 'Alinear a una línea'));
+      const wrap = el('div', 'ae-places');
+      for (const g of a.guides) {
+        const mk = (label: string, title: string, k: -1 | 0 | 1): void => {
+          wrap.appendChild(
+            chipBtn(label, title, false, () => {
+              const l = target();
+              if (!l) return;
+              select(l.id);
+              const { hx, hy } = halfExtent(l);
+              // k = -1: el diseño queda antes de la línea; 0: centrado; 1: después.
+              if (g.axis === 'x') l.x = g.pos * a.width + k * hx;
+              else l.y = g.pos * a.height + k * hy;
+              invalidate();
+              commit();
+            }),
+          );
+        };
+        if (g.axis === 'y') {
+          mk(`Sobre ${g.label.toLowerCase()}`, `Apoyar el borde de abajo del diseño en la ${g.label.toLowerCase()}`, -1);
+          mk(`Centrado en ${g.label.toLowerCase()}`, `Centrar el diseño en la ${g.label.toLowerCase()}`, 0);
+          mk(`Bajo ${g.label.toLowerCase()}`, `Colgar el borde de arriba del diseño de la ${g.label.toLowerCase()}`, 1);
+        } else {
+          mk(`Centrado en ${g.label.toLowerCase()}`, `Centrar el diseño en ${g.label.toLowerCase()}`, 0);
+        }
+      }
+      placeEl.appendChild(wrap);
+    }
+  }
+
   let zonePicker: { destroy: () => void } | null = null;
   function buildZone(): void {
     zonePicker?.destroy();
@@ -2616,6 +2776,7 @@ export function createArtEditor(init: ArtEditorInit): ArtEditorImpl {
     if (!a || !s) return;
     zoneEl.appendChild(el('h2', undefined, `Zona · ${a.label}`));
     zoneEl.appendChild(el('p', 'ae-hint', `${fmtCm(a.physicalCm.w)} × ${fmtCm(a.physicalCm.h)} cm · ${a.width} × ${a.height} px`));
+    buildPlacements(a, s);
     const row = el('label', 'control-row ae-toggle');
     const inp = el('input', 'toggle-input');
     inp.type = 'checkbox';

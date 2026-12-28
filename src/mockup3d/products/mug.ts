@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import type { CameraView, ProductDef } from '../types';
+import { placementsCm } from '../types';
 import { disposeTree, filletProfile, lathe, recomputeNormals, setArtUvCylindrical, setShadows, tubeAlong } from '../geo';
 import type { Vec2 } from '../geo';
 
@@ -188,6 +189,9 @@ const QUARTER_AZ = 38;
 // detrás del eje para que no quede aire de un solo lado.
 const QUARTER: OrbitOpts = { target: [0, H * 0.48, -0.01], fill: 0.52 };
 
+/** Centro (en cm sobre el envolvente) de la cara a ±90° del frente. */
+const FACE_CM = (side: -1 | 1): number => (0.5 + (side * (Math.PI / 2)) / WRAP_SPAN) * WRAP_W * 100;
+
 function drawWrapGuide(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   const pxCm = w / (WRAP_W * 100);
   const lw = Math.max(1.5, w / 900);
@@ -272,6 +276,14 @@ const def: ProductDef = {
       height: Math.round((2048 * WRAP_H) / WRAP_W),
       physicalCm: { w: WRAP_W * 100, h: WRAP_H * 100 },
       drawGuide: drawWrapGuide,
+      // Las tres caras que se fotografían: el frente (opuesto al asa) y los
+      // dos costados, a ±90°.
+      placements: placementsCm({ w: WRAP_W * 100, h: WRAP_H * 100 }, [
+        { id: 'front', label: 'Frente', x: WRAP_W * 50 - 3.75, y: 0.75, w: 7.5, h: 7.5 },
+        { id: 'left', label: 'Cara con asa a la izquierda', x: FACE_CM(-1) - 3.25, y: 0.75, w: 6.5, h: 7.5 },
+        { id: 'right', label: 'Cara con asa a la derecha', x: FACE_CM(1) - 3.25, y: 0.75, w: 6.5, h: 7.5 },
+        { id: 'both', label: 'Envolvente', x: 0.5, y: 0.5, w: WRAP_W * 100 - 1, h: WRAP_H * 100 - 1 },
+      ]),
     },
   ],
   options: [

@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import type { CameraView, OptionValue, PrintArea, ProductDef } from '../types';
+import { placementsCm } from '../types';
 import { disposeTree, fbm3, mergeGeometries, recomputeNormals, roundedBox, setShadows, tubeAlong } from '../geo';
 
 // ---- medidas (m) ----
@@ -397,6 +398,12 @@ const area = (id: string, label: string): PrintArea => ({
   height: 2048,
   physicalCm: { w: AREA_W * 100, h: AREA_H * 100 },
   drawGuide: guide,
+  placements: placementsCm({ w: AREA_W * 100, h: AREA_H * 100 }, [
+    { id: 'center', label: 'Centro', x: 4, y: 5, w: 20, h: 20 },
+    { id: 'top', label: 'Logo arriba', x: 9, y: 2.5, w: 10, h: 8 },
+    { id: 'corner', label: 'Esquina inferior', x: 17, y: 21, w: 8, h: 6 },
+    { id: 'full', label: 'Completa', x: 1.5, y: 1.5, w: 25, h: 27 },
+  ]),
 });
 
 function viewsFor(o: Record<string, OptionValue>): CameraView[] {

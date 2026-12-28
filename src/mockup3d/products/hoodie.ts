@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import type { PrintArea, ProductDef } from '../types';
+import { placementsCm } from '../types';
 import { disposeTree, fbm3, inflate, mirrorOutline, noise3, recomputeNormals, setArtUvPlanar, setShadows, tubeAlong } from '../geo';
 import type { Vec2 } from '../geo';
 
@@ -741,8 +742,18 @@ function guide(kind: 'front' | 'back') {
 }
 
 const AREAS: PrintArea[] = [
-  { id: 'front', label: 'Pecho', width: 2048, height: Math.round((2048 * FRONT.h) / FRONT.w), physicalCm: { w: FRONT.w * 100, h: FRONT.h * 100 }, drawGuide: guide('front') },
-  { id: 'back', label: 'Espalda', width: 2048, height: Math.round((2048 * BACK.h) / BACK.w), physicalCm: { w: BACK.w * 100, h: BACK.h * 100 }, drawGuide: guide('back') },
+  { id: 'front', label: 'Pecho', width: 2048, height: Math.round((2048 * FRONT.h) / FRONT.w), physicalCm: { w: FRONT.w * 100, h: FRONT.h * 100 }, drawGuide: guide('front'),
+    placements: placementsCm({ w: FRONT.w * 100, h: FRONT.h * 100 }, [
+      { id: 'crest', label: 'Escudo', x: 18.5, y: 3, w: 8.5, h: 8.5 },
+      { id: 'crest-r', label: 'Escudo derecho', x: 3, y: 3, w: 8.5, h: 8.5 },
+      { id: 'chest', label: 'Pecho centro', x: 5, y: 3, w: 20, h: 9 },
+      { id: 'big', label: 'Estampa grande', x: 2, y: 2, w: 26, h: 23 },
+    ]) },
+  { id: 'back', label: 'Espalda', width: 2048, height: Math.round((2048 * BACK.h) / BACK.w), physicalCm: { w: BACK.w * 100, h: BACK.h * 100 }, drawGuide: guide('back'),
+    placements: placementsCm({ w: BACK.w * 100, h: BACK.h * 100 }, [
+      { id: 'upper', label: 'Espalda alta', x: 5, y: 3, w: 24, h: 9 },
+      { id: 'big', label: 'Espalda grande', x: 3, y: 3, w: 28, h: 30 },
+    ]) },
 ];
 
 // Cordones: ojal a ±CORD_X, a la altura CORD_Y; el derecho cae un poco más.

@@ -773,3 +773,39 @@
 .ae-stage.is-compact .ae-empty span {
   display: none;
 }
+
+/* --- ubicaciones (subzonas) --- */
+.ae-place-title {
+  margin: 0.7rem 0 0.35rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ae-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+}
+.ae-place {
+  padding: 0.32rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.ae-place:hover {
+  border-color: var(--accent);
+}
+.ae-place.is-on {
+  border-color: var(--accent);
+  background: rgba(51, 255, 136, 0.14);
+  color: var(--accent);
+  font-weight: 600;
+}
