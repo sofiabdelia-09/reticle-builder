@@ -176,7 +176,40 @@ export function createPaletteDock(host: PaletteDockHost): PaletteDock {
   for (const b of [exportBtn, moreBtn]) b.setAttribute('aria-haspopup', 'dialog');
 
   const switcher = el('div', 'cc-dock-switch');
-  switcher.append(palettes, newBtn);
+  // La fila de paletas scrollea de costado, sin barra a la vista: con muchas hay
+  // que poder recorrerla con la rueda del mouse y con las flechas de las puntas.
+  const palsWrap = el('div', 'cc-pals-wrap');
+  const scrollBtn = (dir: -1 | 1): HTMLButtonElement => {
+    const b = el('button', `cc-pals-go cc-pals-go--${dir < 0 ? 'prev' : 'next'}`);
+    b.type = 'button';
+    b.hidden = true;
+    b.setAttribute('aria-label', dir < 0 ? 'Ver las paletas anteriores' : 'Ver las paletas siguientes');
+    b.append(iconEl(dir < 0 ? 'chevron' : 'chevronRight', 16));
+    b.addEventListener('click', () => palettes.scrollBy({ left: dir * Math.max(160, palettes.clientWidth * 0.7), behavior: 'smooth' }));
+    return b;
+  };
+  const prevBtn = scrollBtn(-1);
+  const nextBtn = scrollBtn(1);
+  const syncScroll = (): void => {
+    const max = palettes.scrollWidth - palettes.clientWidth;
+    prevBtn.hidden = palettes.scrollLeft <= 1;
+    nextBtn.hidden = palettes.scrollLeft >= max - 1;
+  };
+  palettes.addEventListener('scroll', syncScroll, { passive: true });
+  palettes.addEventListener(
+    'wheel',
+    (ev) => {
+      // La rueda común (vertical) mueve la fila de costado.
+      if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX) || palettes.scrollWidth <= palettes.clientWidth) return;
+      ev.preventDefault();
+      palettes.scrollLeft += ev.deltaY;
+    },
+    { passive: false },
+  );
+  const palsObserver = new ResizeObserver(syncScroll);
+  palsObserver.observe(palettes);
+  palsWrap.append(palettes, prevBtn, nextBtn);
+  switcher.append(palsWrap, newBtn);
   const ops = el('div', 'cc-dock-ops');
   ops.append(undoBtn, dupBtn, delBtn, exportBtn, moreBtn);
   const head = el('div', 'cc-dock-head');
@@ -385,6 +418,7 @@ export function createPaletteDock(host: PaletteDockHost): PaletteDock {
   function render(): void {
     const { palettes: all } = store.state();
     renderPalettes(all.map((p) => p.id));
+    syncScroll();
     flip(swatches, () => renderColors(colorKeys(colors())));
     const none = colors().length === 0;
     empty.hidden = !none;
@@ -429,6 +463,9 @@ export function createPaletteDock(host: PaletteDockHost): PaletteDock {
       showActive();
       notify(`Creaste la paleta “${store.active().name}”.`, { kind: 'ok' });
     },
-    destroy: () => closePopover(),
+    destroy: () => {
+      palsObserver.disconnect();
+      closePopover();
+    },
   };
 }
