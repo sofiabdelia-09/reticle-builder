@@ -1,0 +1,18 @@
+/* Variables de diseño (paleta, tipografía, espacios). Todo lo demás las consume. */
+
+:root {
+  --bg: #070b09;
+  --bg-glow-1: #11271a;
+  --bg-glow-2: #0a1a22;
+  --panel: #0e1512;
+  --panel-2: #16201b;
+  --border: #243029;
+  --border-soft: #1b241e;
+  --text: #e9f2ec;
+  --muted: #7e9488;
+  --accent: #33ff88;
+  --accent-2: #22d3ee;
+  --accent-3: #f0abfc;
+  --danger: #ff5c7c;
+  color-scheme: dark;
+}

@@ -1,0 +1,147 @@
+/* Optimizador DTF. Las mk-layer* son la lista de diseños. */
+
+.mk-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.mk-layer {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.mk-layer.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(51, 255, 136, 0.35);
+}
+
+.mk-layer-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.4rem;
+}
+
+.mk-icon {
+  padding: 0.3rem 0.45rem;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.mk-del:hover {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+.mk-layer-body {
+  padding: 0.2rem 0.6rem 0.6rem;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* ---------- Optimizador DTF ---------- */
+.dtf-sheets {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  margin: auto;
+  padding: 0.25rem 0 1rem;
+}
+.dtf-sheet-label {
+  margin: 0 0 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dtf-canvas {
+  display: block;
+  border-radius: 3px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
+}
+
+.dtf-thumb {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  object-fit: contain;
+  border-radius: 5px;
+  background: #cfd6d1;
+}
+.dtf-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.3rem;
+  font-size: 0.82rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dtf-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.control-row.dtf-field {
+  grid-template-columns: 1fr;
+  gap: 0.25rem;
+}
+.dtf-field .control-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.dtf-unplaced-msg {
+  display: none;
+  color: var(--danger);
+}
+.dtf-design.is-unplaced {
+  border-color: var(--danger);
+}
+.dtf-design.is-unplaced .dtf-unplaced-msg {
+  display: block;
+}
+.info.dtf-warn {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.dtf-total {
+  margin: 0.55rem 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.dtf-free-list {
+  margin-top: 0.5rem;
+}
+.dtf-free-title {
+  margin: 0.6rem 0 0.25rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.dtf-free-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.22rem 0;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.dtf-free-n {
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  border: 1px dashed var(--accent-2);
+  color: var(--accent-2);
+  font-size: 0.7rem;
+  font-weight: 700;
+}

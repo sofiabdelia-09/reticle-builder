@@ -1,0 +1,121 @@
+/* Generador de Pixel Art. */
+
+.pa-canvas-wrap {
+  position: relative;
+  flex: none;
+  border-radius: 4px;
+  overflow: hidden;
+  /* ajedrez para zonas transparentes */
+  background-color: #1b1b1b;
+  background-image:
+    linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
+    linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
+    linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 1px rgba(51, 255, 136, 0.25);
+}
+
+.pa-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pa-grid-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px);
+  background-position: 0 0;
+}
+
+.pa-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 0.6rem;
+}
+
+.pa-sw {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.pa-sw:hover {
+  transform: translateY(-1px);
+}
+.pa-sw.is-active {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 10px rgba(51, 255, 136, 0.5);
+  border-color: transparent;
+}
+.pa-sw-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+}
+.pa-sw-del:hover {
+  color: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+.pa-custom-actions,
+.pa-brush-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.pa-custom-actions .cp-swatch,
+.pa-brush-row .cp-swatch {
+  width: 46px;
+  flex: none;
+}
+.pa-eraser.is-active {
+  background: linear-gradient(135deg, var(--accent), #19c96a);
+  color: #04140a;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.pa-import {
+  margin-top: 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pa-import textarea {
+  font: inherit;
+  font-size: 0.8rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 0.5rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  width: 100%;
+  resize: vertical;
+}
+.pa-import textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(51, 255, 136, 0.15);
+}
