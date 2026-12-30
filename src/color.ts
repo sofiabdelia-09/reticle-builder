@@ -20,6 +20,7 @@ function channel(n: number, max: number): number {
 /** Lleva un ángulo a [0, 360); lo que no es finito → 0. */
 export function normalizeHue(h: number): number {
   if (!Number.isFinite(h)) return 0;
+  if (h >= 0 && h < 360) return h; // sin ruido de coma flotante
   const m = ((h % 360) + 360) % 360;
   return m === 360 ? 0 : m; // un negativo ínfimo redondea a 360
 }
