@@ -12,6 +12,8 @@ import {
 } from './dtfpack.ts';
 import { readPngDpi, setPngDpi } from './pngdpi.ts';
 import { canStreamPng, encodePng } from './pngstream.ts';
+import { mountShell } from './ui/shell.ts';
+import type { Button } from './ui/controls.ts';
 
 // Optimizador DTF: se define la plancha, se cargan diseños PNG con su tamaño
 // real y la cantidad de copias, y la herramienta los acomoda ocupando el menor
@@ -91,33 +93,13 @@ const DEFAULTS: Settings = {
 };
 
 const TEMPLATE = `
-  <div class="tool-dtf">
-    <header class="topbar">
-      <div class="topbar-left">
-        <a class="back-link" href="#/">← Inicio</a>
-        <h1>Optimizador DTF</h1>
-      </div>
-      <div class="topbar-actions">
-        <div class="export-actions" id="export-actions">
-          <button id="dtf-export-parts" type="button" title="Un PNG por cada metro, a tamaño real exacto" hidden>Descargar por metro</button>
-          <button id="dtf-export" type="button" class="primary" title="PNG transparente a tamaño real exacto">Exportar PNG</button>
-        </div>
-      </div>
-    </header>
-    <main class="layout">
-      <section class="stage">
         <div id="dtf-stage" class="pa-stage pa-zoomed">
           <div class="pa-empty" id="dtf-empty">
             <p>Cargá tus diseños en PNG (o arrastralos acá) para armar la plancha.</p>
           </div>
           <div class="dtf-sheets" id="dtf-sheets" hidden></div>
         </div>
-        <p id="dtf-info" class="info"></p>
-      </section>
-      <aside class="controls" id="dtf-controls"></aside>
-    </main>
-    <div id="mobile-actions-slot"></div>
-  </div>`;
+        <p id="dtf-info" class="info"></p>`;
 
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 const fmt = (v: number): string => String(round1(v));
@@ -183,15 +165,24 @@ function contentBox(img: HTMLImageElement, w: number, h: number): Box {
 let idSeq = 0;
 
 export function mountDtf(app: HTMLElement): () => void {
-  app.innerHTML = TEMPLATE;
+  const shell = mountShell(app, {
+    toolId: 'dtf',
+    actions: [
+      { id: 'parts', label: 'Descargar por metro', icon: 'stack', title: 'Un PNG por cada metro, a tamaño real exacto', hidden: true },
+      { id: 'all', label: 'Exportar PNG', icon: 'download', variant: 'primary', title: 'PNG transparente a tamaño real exacto' },
+    ],
+    onStageResize: () => renderSheets(),
+  });
+  shell.stage.classList.add('stage');
+  shell.stage.innerHTML = TEMPLATE;
 
   const stage = app.querySelector<HTMLElement>('#dtf-stage')!;
   const empty = app.querySelector<HTMLElement>('#dtf-empty')!;
   const sheetsEl = app.querySelector<HTMLElement>('#dtf-sheets')!;
   const info = app.querySelector<HTMLElement>('#dtf-info')!;
-  const controls = app.querySelector<HTMLElement>('#dtf-controls')!;
-  const exportBtn = app.querySelector<HTMLButtonElement>('#dtf-export')!;
-  const exportPartsBtn = app.querySelector<HTMLButtonElement>('#dtf-export-parts')!;
+  const controls = shell.panel;
+  const exportBtn = shell.action('all');
+  const exportPartsBtn = shell.action('parts');
 
   const settings = loadSettings();
   const designs: Design[] = [];
@@ -1108,12 +1099,12 @@ export function mountDtf(app: HTMLElement): () => void {
     exportPartsBtn.disabled = parts === 0;
     if (parts > 0) {
       const total = result.sheets.reduce((a, s) => a + sheetLength(s), 0);
-      exportPartsBtn.textContent = `Descargar por ${partWord()} (${parts})`;
+      exportPartsBtn.setLabel(`Descargar por ${partWord()} (${parts})`);
       exportPartsBtn.title = `${parts} archivos PNG, uno por ${partWord()}, a ${fmtEs(exportDpi())} DPI y tamaño real`;
-      exportBtn.textContent = 'Descargar todo junto';
+      exportBtn.setLabel('Descargar todo junto');
       exportBtn.title = `Un solo PNG de ${fmtEs(result.sheets[0].width)} × ${fmtEs(total)} cm, a ${fmtEs(exportDpi())} DPI`;
     } else {
-      exportBtn.textContent = 'Exportar PNG';
+      exportBtn.setLabel('Exportar PNG');
       exportBtn.title = `PNG transparente a ${fmtEs(exportDpi())} DPI, a tamaño real`;
     }
   }
@@ -1194,7 +1185,7 @@ export function mountDtf(app: HTMLElement): () => void {
   }
 
   let exporting = false;
-  async function exportJobs(jobs: ExportJob[], btn: HTMLButtonElement): Promise<void> {
+  async function exportJobs(jobs: ExportJob[], btn: Button): Promise<void> {
     if (!jobs.length || exporting) return;
     exporting = true;
     exportBtn.disabled = true;
@@ -1205,10 +1196,10 @@ export function mountDtf(app: HTMLElement): () => void {
       for (let i = 0; i < jobs.length; i++) {
         const job = jobs[i];
         const prefix = jobs.length > 1 ? `${i + 1} de ${jobs.length}: ` : 'Exportando… ';
-        btn.textContent = `${prefix}0%`;
+        btn.setLabel(`${prefix}0%`);
         const res = canStreamPng
           ? await jobBlobStreamed(job, (done) => {
-              btn.textContent = `${prefix}${Math.round(done * 100)}%`;
+              btn.setLabel(`${prefix}${Math.round(done * 100)}%`);
             })
           : await jobBlobCanvas(job);
         if (!res) {
@@ -1260,27 +1251,13 @@ export function mountDtf(app: HTMLElement): () => void {
     void exportJobs(partJobs(), exportPartsBtn);
   });
 
-  // ====================== responsive / cleanup ======================
-  const exportActions = app.querySelector<HTMLElement>('#export-actions')!;
-  const topbarActions = app.querySelector<HTMLElement>('.topbar-actions')!;
-  const mobileSlot = app.querySelector<HTMLElement>('#mobile-actions-slot')!;
-  const mobileMq = window.matchMedia('(max-width: 760px)');
-  function placeExportActions(): void {
-    if (mobileMq.matches) mobileSlot.appendChild(exportActions);
-    else topbarActions.appendChild(exportActions);
-  }
-  placeExportActions();
-  mobileMq.addEventListener('change', placeExportActions);
-
-  const onResize = () => renderSheets();
-  window.addEventListener('resize', onResize);
+  // ====================== cleanup ======================
 
   return () => {
     disposed = true;
     if (rafId) cancelAnimationFrame(rafId);
     if (improveTimer != null) clearTimeout(improveTimer);
-    window.removeEventListener('resize', onResize);
-    mobileMq.removeEventListener('change', placeExportActions);
+    shell.destroy();
     for (const d of designs) URL.revokeObjectURL(d.url);
   };
 }

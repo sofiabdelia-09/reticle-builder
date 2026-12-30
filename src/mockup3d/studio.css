@@ -1944,7 +1944,7 @@
     margin-left: -3px;
   }
 
-  /* Áreas táctiles de 36 px sin cambiar el aspecto del conmutador. */
+  /* Área táctil de 36 px. */
   .m3-back {
     flex: none;
     display: inline-flex;
@@ -1953,13 +1953,6 @@
     min-width: 36px;
     min-height: 36px;
     padding: 0 0.6rem;
-  }
-
-  .tool-m3 .mk-switch a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
-    padding: 0 0.9rem;
   }
 
   .m3-back span,
@@ -1974,14 +1967,9 @@
     display: none;
   }
 
-  /* En mobile el conmutador de modo hace de título: no entran los dos. */
-  .m3-title,
-  .m3-topbar .mk-long {
+  /* El selector de herramientas hace de título: no entran los dos. */
+  .m3-title {
     display: none;
-  }
-
-  .m3-topbar .mk-short {
-    display: inline;
   }
 
   .m3-cta {
@@ -2278,8 +2266,8 @@
   }
 }
 
-/* Android angostos (360 px): "Exportar" queda como ícono para que el
-   conmutador 3D / Foto y las acciones no se pisen. */
+/* Android angostos (360 px): "Exportar" queda como ícono para que el título y
+   las acciones no se pisen. */
 @media (max-width: 372px) {
   .m3-topbar .m3-primary span {
     display: none;

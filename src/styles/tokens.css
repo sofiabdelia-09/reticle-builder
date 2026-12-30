@@ -1,0 +1,98 @@
+/* Variables de diseño. Los colores base son los de siempre (el Estudio 3D
+   también los lee: no les cambies el valor); el resto sale de los valores
+   reales de studio.css, para que las herramientas hablen el mismo idioma. */
+
+:root {
+  /* color */
+  --bg: #070b09;
+  --bg-glow-1: #11271a;
+  --bg-glow-2: #0a1a22;
+  --panel: #0e1512;
+  --panel-2: #16201b;
+  --border: #243029;
+  --border-soft: #1b241e;
+  --text: #e9f2ec;
+  --muted: #7e9488;
+  --accent: #33ff88;
+  --accent-2: #22d3ee;
+  --accent-3: #f0abfc;
+  --danger: #ff5c7c;
+
+  --accent-strong: #19c96a; /* final del degradado del botón primario */
+  --on-accent: #04140a; /* texto sobre el verde */
+  --accent-soft: rgba(51, 255, 136, 0.08); /* relleno de algo elegido */
+  --accent-line: rgba(51, 255, 136, 0.45); /* borde de algo elegido */
+  --accent-ring: rgba(51, 255, 136, 0.15); /* halo de un campo con foco */
+  --accent-gradient: linear-gradient(135deg, var(--accent), var(--accent-strong));
+  --warn: #ffb454;
+  --danger-soft: rgba(255, 92, 124, 0.12);
+  --danger-line: rgba(255, 92, 124, 0.55);
+  --warn-soft: rgba(255, 180, 84, 0.08);
+  --warn-line: rgba(255, 180, 84, 0.4);
+
+  --field-border: #56705f; /* 3,4:1 sobre --panel y 3,1:1 sobre --panel-2 */
+  --surface-glass: rgba(13, 18, 16, 0.86); /* HUD flotante */
+  --surface-glass-border: rgba(255, 255, 255, 0.1);
+  --surface-panel: linear-gradient(180deg, rgba(16, 22, 18, 0.95), rgba(10, 15, 12, 0.95));
+  --surface-bar: linear-gradient(180deg, rgba(22, 32, 27, 0.9), rgba(14, 21, 18, 0.6));
+  --surface-canvas: #0a0f0d;
+
+  /* tipografía */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --fs-xs: 0.72rem;
+  --fs-sm: 0.76rem;
+  --fs-md: 0.82rem;
+  --fs-lg: 1rem;
+  --fs-xl: 1.3rem;
+  --fs-field: var(--fs-md); /* 16px en táctil: evita el zoom de iOS */
+
+  /* espacios */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+
+  /* radios */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-full: 999px;
+
+  /* altura de los controles (44px en táctil, más abajo) */
+  --ctl-sm: 28px;
+  --ctl-md: 36px;
+  --ctl-lg: 42px;
+
+  /* sombras: control elevado, HUD, lienzo o diálogo */
+  --shadow-1: 0 6px 16px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --shadow-3: 0 18px 50px rgba(0, 0, 0, 0.45);
+
+  /* movimiento */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 0.16s;
+  --dur-2: 0.22s;
+
+  /* capas. El popover del selector de color (.cp-popover) está en 1000. */
+  --z-hud: 2;
+  --z-bar: 30;
+  --z-drop: 40;
+  --z-menu: 900;
+  --z-popover: 1000;
+  --z-toast: 1100;
+  --z-tooltip: 1200;
+
+  color-scheme: dark;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --fs-field: 16px;
+    --ctl-sm: 44px;
+    --ctl-md: 44px;
+    --ctl-lg: 44px;
+  }
+}

@@ -1,0 +1,389 @@
+/* CONGELADO. Clases viejas que usa el Estudio de Mockups 3D (src/mockup3d/):
+   cambiar una regla de acá cambia el aspecto del Estudio. Para interfaz nueva
+   usá el kit ui- (ui.css). */
+
+.back-link {
+  font-size: 0.82rem;
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  white-space: nowrap;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.back-link:hover {
+  border-color: var(--accent-2);
+  color: var(--text);
+}
+
+.control-group {
+  margin-bottom: 1.4rem;
+}
+
+.control-group.is-disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+.control-group h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent-2);
+  margin: 0 0 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.control-group h2::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.control-row {
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.85rem;
+}
+
+.control-row--stack {
+  grid-template-columns: 1fr;
+  align-items: stretch;
+  gap: 0.35rem;
+}
+
+.control-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4rem;
+  color: var(--text);
+}
+
+.control-row input[type="number"],
+.control-row select {
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.38rem 0.5rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  width: 100%;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.control-row input[type="number"]:focus,
+.control-row select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(51, 255, 136, 0.15);
+}
+
+.control-row select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 1.9rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237e9488' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+
+.control-row .toggle-input {
+  width: 38px;
+  height: 22px;
+  justify-self: end;
+  appearance: none;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.control-row .toggle-input::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--muted);
+  transform: translateY(-50%);
+  transition: left 0.18s, background 0.18s;
+}
+
+.control-row .toggle-input:checked {
+  background: linear-gradient(135deg, var(--accent), #19c96a);
+  border-color: transparent;
+}
+
+.control-row .toggle-input:checked::after {
+  left: 20px;
+  background: #04140a;
+}
+
+/* ---------- Color picker ---------- */
+.cp-swatch {
+  width: 100%;
+  height: 30px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  cursor: pointer;
+  background-color: #2a2a2a;
+  background-image:
+    linear-gradient(45deg, #555 25%, transparent 25%),
+    linear-gradient(-45deg, #555 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #555 75%),
+    linear-gradient(-45deg, transparent 75%, #555 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+
+.cp-swatch:hover {
+  border-color: var(--accent-2);
+}
+
+.cp-swatch-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.cp-popover[hidden] {
+  display: none;
+}
+
+.cp-popover {
+  position: fixed;
+  z-index: 1000;
+  width: 248px;
+  padding: 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(34, 211, 238, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cp-sv {
+  position: relative;
+  width: 100%;
+  height: 168px;
+  border-radius: 10px;
+  cursor: crosshair;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.cp-sv-hue {
+  position: absolute;
+  inset: 0;
+}
+
+.cp-sv-pointer {
+  position: absolute;
+  z-index: 2;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.cp-hue,
+.cp-alpha {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+.cp-hue {
+  background: linear-gradient(
+    to right,
+    #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%
+  );
+}
+
+.cp-alpha-wrap {
+  border-radius: 999px;
+  background-color: #2a2a2a;
+  background-image:
+    linear-gradient(45deg, #555 25%, transparent 25%),
+    linear-gradient(-45deg, #555 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #555 75%),
+    linear-gradient(-45deg, transparent 75%, #555 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+
+.cp-alpha {
+  background: transparent;
+}
+
+.cp-hue::-webkit-slider-thumb,
+.cp-alpha::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+
+.cp-hue::-moz-range-thumb,
+.cp-alpha::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.cp-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-hex {
+  flex: 1;
+  font: inherit;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  padding: 0.4rem 0.5rem;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.cp-hex:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.cp-alpha-out {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 36px;
+  text-align: right;
+}
+
+.pa-value {
+  color: var(--accent-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pa-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.pa-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #19c96a);
+  border: none;
+  box-shadow: 0 0 8px rgba(51, 255, 136, 0.5);
+}
+.pa-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), #19c96a);
+}
+
+/* ---------- Compartidas por Pixel Art y DTF (el Estudio NO las usa) ----------
+   Se borran cuando las dos herramientas pasen al kit. */
+.pa-stage {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: auto;
+  border-radius: 10px;
+  transition: box-shadow 0.15s;
+}
+
+/* al acercar, el contenido desborda: alinear arriba-izquierda y permitir scroll */
+.pa-stage.pa-zoomed {
+  align-items: safe start;
+  justify-content: safe start;
+}
+.pa-stage.pa-zoomed .pa-canvas-wrap {
+  margin: auto;
+}
+
+.stage.is-dragover .pa-stage {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.pa-empty {
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+  padding: 2rem;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+}
+
+.pa-upload {
+  display: block;
+  width: 100%;
+  text-align: center;
+}
+.pa-upload + .pa-upload {
+  margin-top: 0.5rem;
+}
+
+.pa-hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  line-height: 1.4;
+}

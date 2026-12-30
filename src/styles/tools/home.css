@@ -1,0 +1,126 @@
+/* Inicio. */
+
+/* ---------- Home ---------- */
+.home {
+  flex: 1;
+  overflow-y: auto;
+  padding: clamp(1.5rem, 6vw, 4rem) clamp(1rem, 5vw, 3rem);
+}
+
+.home-header {
+  max-width: 1040px;
+  margin: 0 auto 2.4rem;
+  text-align: center;
+}
+
+.home-title {
+  font-size: clamp(1.8rem, 5vw, 2.8rem);
+  margin: 0 0 0.5rem;
+  letter-spacing: 0.02em;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.home-subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.02rem;
+}
+
+.tool-grid {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.1rem;
+}
+
+.tool-card {
+  position: relative;
+  display: block;
+  text-decoration: none;
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(22, 32, 27, 0.7), rgba(14, 21, 18, 0.7));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.5rem;
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.tool-card:not(.is-soon):hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 24px rgba(51, 255, 136, 0.12);
+}
+
+.tool-card.is-soon {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tool-icon {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  margin-bottom: 1rem;
+  color: var(--accent);
+  background: rgba(51, 255, 136, 0.08);
+  border: 1px solid rgba(51, 255, 136, 0.18);
+}
+
+.tool-icon svg {
+  width: 26px;
+  height: 26px;
+}
+
+.tool-card h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.4rem;
+}
+
+.tool-card p {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.tool-badge {
+  position: absolute;
+  top: 1.1rem;
+  right: 1.1rem;
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.15rem 0.5rem;
+}
+
+.tool-badge.is-new {
+  color: #04140a;
+  font-weight: 700;
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
+
+.tool-card.is-featured {
+  border-color: rgba(51, 255, 136, 0.38);
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(34, 211, 238, 0.1), transparent 60%),
+    linear-gradient(180deg, rgba(22, 32, 27, 0.7), rgba(14, 21, 18, 0.7));
+  box-shadow: 0 0 28px rgba(51, 255, 136, 0.07);
+}
+
+@media (max-width: 760px) {
+  .home {
+    flex: none;
+    overflow: visible;
+  }
+}

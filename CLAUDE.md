@@ -8,7 +8,7 @@ Guía para trabajar en este repositorio con Claude Code.
 
 > **Excepción a "sin deps":** el Constructor de Fuentes usa `opentype.js` (dependencia de runtime) para escribir el binario OTF/CFF. Se **bundlea en build** (Vite lo mete en `dist/`), así que el sitio sigue siendo estático y sin backend; sólo rompe la letra de "cero deps", no el espíritu. Escribir las tablas OpenType a mano era un proyecto en sí; el resto (parseo de SVG, mapeo, UI) sí es a mano.
 >
-> La otra excepción es **`three`** (three.js), sólo para el Estudio de Mockups 3D. Se carga **bajo demanda**: `main.ts` hace `import('./mockup3d/mockup3d.ts')` al entrar a `#/mockup`, así que three y todo el estudio quedan en un chunk aparte (~1,2 MB, ~370 KB gzip) y no pesan en las demás herramientas. **No importes nada de `src/mockup3d/` de forma estática desde fuera de esa carpeta**: metería three en el chunk principal.
+> La otra excepción es **`three`** (three.js), sólo para el Estudio de Mockups 3D. Se carga **bajo demanda** (como todas las herramientas, ver `LOADERS` en `main.ts`), así que three y todo el estudio quedan en un chunk aparte (~1,2 MB, ~370 KB gzip) y no pesan en las demás herramientas. **No importes nada de `src/mockup3d/` de forma estática desde fuera de esa carpeta**: metería three en el chunk principal.
 
 ## Comandos
 
@@ -23,14 +23,18 @@ No hay tests ni linter configurados. **`npm run build` es la verificación**: co
 
 ## Arquitectura
 
-SPA con **router por hash** en `main.ts`. Rutas: `#/` (home), `#/reticulas`, `#/color`, `#/pixel`, `#/mockup` (Estudio 3D), `#/mockup-foto` (mockup desde una foto), `#/dtf`, `#/fonts`. Cada herramienta expone una función `mount(app): () => void` que inyecta su markup en el contenedor y devuelve una función de limpieza; el router la llama al cambiar de vista. `index.html` es sólo `<div id="app"></div>` (más un favicon SVG inline). La única ruta asíncrona es `#/mockup`: muestra un estado de carga mientras baja su chunk y usa un contador (`routeSeq`) para **no montar tarde** si se navegó a otra ruta antes de que resuelva el import.
+SPA con **router por hash** en `main.ts`. Rutas: `#/` (home), `#/dtf`, `#/mockup` (Estudio 3D), `#/reticulas`, `#/color`, `#/pixel`, `#/fonts`; una ruta desconocida redirige a `#/`. Cada herramienta expone una función `mount(app): () => void` que arma su interfaz en el contenedor y devuelve una función de limpieza; el router la llama al cambiar de vista. **Todas se cargan bajo demanda** (`LOADERS` en `main.ts`, un `import()` por herramienta): mientras baja el chunk se muestra un estado de carga y un contador (`routeSeq`) evita **montar tarde** si se navegó a otra ruta antes de que resuelva el import. El router también pone `document.title`, vuelve el scroll arriba y lleva el foco al `<h1>`.
 
-- **`home.ts`** — grilla de tarjetas hacia cada herramienta.
-- **`reticulas.ts`** — Constructor de Retículas. Mantiene un `GridConfig`, arma el panel con `buildControls`, y en cada cambio re-renderiza el SVG. Usa:
+- **`tools.ts`** — registro único de herramientas (`TOOLS`: id, ruta, nombre, nombre corto, ícono, descripción, grupo, salidas). De acá salen las tarjetas del inicio, las rutas, los títulos y el selector de la barra. Agregar una herramienta = una entrada acá + su cargador en `main.ts`.
+- **`route.ts`** — la ruta acepta una query dentro del hash (`#/color?c=1ABC9C`): `routePath()`, `getRouteParams()`, `setRouteParams({ c: '…' })` (reemplaza la URL sin volver a montar; `null` borra). Los parámetros vienen de afuera: validalos.
+- **`ui/`** — kit de interfaz y armazón común (ver "Kit de interfaz").
+
+- **`home.ts`** — grilla de tarjetas hacia cada herramienta (sale de `tools.ts`).
+- **`reticulas.ts`** — Constructor de Retículas. Mantiene un `GridConfig` (guardado en localStorage, `dt-reticulas`, y validado campo por campo al cargar), arma el panel con `buildControls`, y en cada cambio re-renderiza el SVG. `inspect()` traduce una retícula inválida a errores junto al campo culpable y deshabilita la exportación. **Es la herramienta piloto del kit: miralo como ejemplo.** Usa:
   - **`types.ts`** — `GridConfig`, `MM_PER_UNIT`, `PAGE_SIZES_MM`, `DEFAULT_CONFIG`.
   - **`grid.ts`** — geometría pura: `pageDimsMM`, `computeGrid` (modular), `computeSquareGrid` (cuadrícula). **Todo se calcula en milímetros.**
   - **`svg.ts`** — `buildSVG(cfg, {absolute})` genera el string SVG.
-  - **`controls.ts`** — panel declarativo: `GROUPS` describe los campos (number/select/toggle/color) con `showWhen`/`disableWhen`; `buildControls` los construye.
+  - **`controls.ts`** — panel declarativo: `GROUPS` describe los campos (`numbers`/`segmented`/`select`/`toggle`/`color`) con `showWhen`/`disableWhen`; `buildControls` los construye con el kit y devuelve `{ sync, setErrors, destroy }`.
 - **`colorconverter.ts`** — Conversor de Color. Estado canónico: un `rgb`. Usa:
   - **`color.ts`** — conversiones puras HEX/RGB/CMYK/HSL y `harmony()`.
   - **`ase.ts`** — genera un archivo `.ase` (Adobe Swatch Exchange, binario big-endian) a mano.
@@ -59,9 +63,77 @@ SPA con **router por hash** en `main.ts`. Rutas: `#/` (home), `#/reticulas`, `#/
   - **`registry.ts`** — descubre los productos con `import.meta.glob('./products/*.ts', { eager: true })`. **`products/<id>.ts`** — un producto por archivo (`export default` de un `ProductDef`); agregar uno es crear el archivo. Guía en `mockup3d/PRODUCTOS.md`; referencia corta: `products/mousepad.ts`. El orden de la galería sale de `order` dentro de cada `category` (indumentaria 10–30; accesorios textiles 30–34: tote, bolsa para vino, mochila con cordón, neceser, saquito; después mousepad y funda) y el de las categorías de `CATEGORY_ORDER` en `mockup3d.ts`. Las opciones admiten `showWhen` para ocultar controles que no aplican a la variante elegida.
   - **`ui-session.ts`** — sesión en localStorage (`dt-mockup3d-session`), validada campo por campo; las imágenes subidas van aparte, a IndexedDB (`dt-mockup3d`). **`demoart.ts`** — arte de ejemplo por producto. **`zip.ts`** — zip a mano para el pack de vistas. **`ui-icons.ts`** — íconos.
   - **`dev*.ts`** + **`dev/*.html`** — páginas de desarrollo (ver abajo); no entran al build.
-- **`mockup.ts`** — generador viejo por foto (`#/mockup-foto`, "Desde una foto"): se sube la foto de la prenda y el diseño toma su relieve y sombras (`mockuplayers.ts`, `mockupmaps.ts`, `mockuprender.ts`, `mockupbg.ts`). Ambos topbars comparten el conmutador `.mk-switch` (Estudio 3D / Desde una foto), con estilos en `style.css`.
-- **`colorpicker.ts`** — selector reutilizable (área SV + tono + alfa) en un popover anclado a `<body>`.
-- **`style.css`** — un único stylesheet global, tema oscuro, con media query mobile (≤760px) que pasa a scroll de documento. **Excepción:** el Estudio 3D trae su CSS por módulo (`mockup3d/studio.css` con prefijo `m3-`, `mockup3d/arteditor.css`), importado desde su `.ts` para que viaje en el chunk dinámico; no sumes estilos del estudio a `style.css`.
+- **`mockupbg.ts`** — quita el fondo liso de una imagen; lo usa el editor de arte del Estudio.
+- **`colorpicker.ts`** — selector reutilizable (área SV + tono + alfa) en un popover anclado a `<body>`: hay que llamar a `destroy()` en la limpieza. Lo usan el Estudio y `colorRow()` del kit.
+- **`style.css`** — sólo la lista de `@import` de `src/styles/`; **el orden es la cascada**:
+  - `tokens.css` (variables), `base.css` (reset, `button` global, foco, movimiento reducido), `shell.css` (armazón `sh-`), `legacy.css`, `ui.css` (kit `ui-`) y `tools/<herramienta>.css`, uno por herramienta.
+  - **`legacy.css` está congelado:** son las clases viejas que usa el Estudio 3D (`.back-link`, `.control-group/-row/-label`, `.toggle-input`, `.cp-*`, `.pa-range`, `.pa-value`). Cambiar una regla de ahí, los colores base de `:root` o el `button` global cambia el aspecto del Estudio. Al final tiene unas pocas clases compartidas por Pixel Art y DTF, que se borran cuando las dos pasen al kit.
+  - **Excepción:** el Estudio 3D trae su CSS por módulo (`mockup3d/studio.css` con prefijo `m3-`, `mockup3d/arteditor.css`), importado desde su `.ts` para que viaje en el chunk dinámico; no sumes estilos del estudio a `src/styles/`.
+
+## Kit de interfaz
+
+Todo lo nuevo se hace con el kit: clases `ui-` (`styles/ui.css`), helpers de `src/ui/` y el armazón `mountShell`. El aspecto está copiado de los `.m3-*` del Estudio. No uses las clases de `legacy.css` ni `alert()`/`confirm()`, y no pongas colores, radios o alturas a mano: usá los tokens (`--accent-soft/-line/-ring`, `--warn`, `--field-border`, `--fs-xs…xl`, `--sp-1…5`, `--r-xs…lg`, `--ctl-sm/md/lg`, `--shadow-1…3`, `--dur-1/2`, `--ease`, `--z-*`). En táctil las alturas de control pasan solas a 44px y los campos a 16px.
+
+**Montar una herramienta:**
+
+```ts
+import { mountShell } from './ui/shell.ts';
+import { columns, group, numberRow, segmented } from './ui/controls.ts';
+import { createDropzone } from './ui/dropzone.ts';
+import { downloadBlob } from './ui/download.ts';
+import { el } from './ui/dom.ts';
+
+export function mountEjemplo(app: HTMLElement): () => void {
+  const shell = mountShell(app, {
+    toolId: 'dtf',
+    actions: [
+      { id: 'export', label: 'Exportar PNG', icon: 'download', variant: 'primary', disabled: true, onClick: exportar },
+    ],
+    onStageResize: () => dibujar(), // en vez de escuchar `resize`
+  });
+
+  const canvas = el('div', 'ui-canvas'); // marco; sus hijos se superponen
+  const info = el('p', 'ui-hud ui-hud--bottom ui-hud--info');
+  const drop = createDropzone({
+    title: 'Arrastrá tus diseños',
+    buttonLabel: 'Elegir PNG',
+    accept: 'image/png',
+    multiple: true,
+    target: canvas, // se puede soltar aunque el estado vacío esté oculto
+    onFiles: (files) => { drop.el.hidden = true; cargar(files); },
+  });
+  canvas.append(drop.el, info);
+  shell.stage.append(canvas);
+
+  const ancho = numberRow({ label: 'Ancho', value: 58, min: 1, unit: 'cm', stack: true, onChange: (v) => { /* … */ } });
+  shell.panel.append(group('Plancha', [
+    columns(ancho),
+    segmented({ label: 'Largo', value: 'auto', options: [{ value: 'auto', label: 'Rollo' }, { value: 'fijo', label: 'Fijo' }], onChange: () => {} }),
+  ]));
+  // ancho.setValue(60) no dispara onChange · ancho.setError('No entra') · ancho.setDisabled(true)
+  // shell.action('export').disabled = false · shell.action('export').setLabel('Exportando… 40%')
+
+  return () => { drop.destroy(); shell.destroy(); };
+}
+```
+
+**Helpers** (`src/ui/`):
+
+- `shell.ts` — `mountShell(app, { toolId, actions, layout, onStageResize })` → `{ root, title, stage, panel, action(id), setSheetOpen(open), destroy }`. `layout: 'full'` es sin panel y con el stage sin márgenes. En el celular (≤760px) el lienzo queda fijo arriba, el panel es una hoja inferior y no scrollea la página.
+- `toolswitch.ts` — `createToolSwitch(id)`: el selector de herramientas (ya viene en el shell).
+- `controls.ts` — `group`, `columns`, `hint`, `numberRow`, `textRow`, `selectRow`, `toggleRow`, `rangeRow`, `segmented`, `colorRow` (tiene `destroy()`), `tabs`, `button`, `swatch`, `progress`. Las filas son elementos con `control`, `setValue`, `setDisabled` y `setError`. `numberRow` sólo emite valores válidos; `rangeRow` avisa con `final` si ya se soltó.
+- `dialog.ts` — `confirmDialog({ title, text, okLabel, danger })` → `Promise<boolean>`, `alertDialog({ title, text, danger })`, `openDialog` para otros casos.
+- `toast.ts` — `toast(texto, { kind: 'ok' | 'error', action })`. `tooltip.ts` — `tooltip(el, texto)`.
+- `dropzone.ts` — `createDropzone(…)`, `matchesAccept(file, accept)`. `download.ts` — `downloadBlob(blob, nombre)`, `safeFileName(texto)`.
+- `icons.ts` — `icon(nombre, tamaño)` (string) e `iconEl` (elemento); trazo 1.7. `dom.ts` — `el`, `uid`, `arrowIndex`.
+
+**Clases** (lo que no arma un helper se escribe con estas):
+
+- Botón: `ui-btn` + `--primary` `--ghost` `--danger` `--icon` `--link` `--sm` `--lg` `--wide`; `aria-pressed="true"` lo marca. Fila de botones: `ui-btn-row`.
+- Campos: `ui-field` (`--inline`, `--toggle`), `ui-label`, `ui-value`, `ui-input`, `ui-select`, `ui-textarea`, `ui-range`, `ui-toggle`, `ui-input-wrap` + `ui-unit`, `ui-field-error`, `ui-hint` (`--warn`, `--error`), `ui-cols`.
+- Estructura: `ui-group` (`-head`, `-title`, `-body`), `ui-card` (`--action`, `is-active`), `ui-seg` / `ui-seg-btn`, `ui-tablist` / `ui-tab` / `ui-tabpanel`, `ui-swatches` / `ui-swatch` (color en `--c`).
+- Lienzo: `ui-canvas`, `ui-checker` (transparencia), `ui-hud` (`--tl` `--tr` `--bottom` `--right` `--info`), `ui-dropzone`.
+- Estado: `ui-progress`, `ui-spinner`, `ui-toast`, `ui-tooltip`, `ui-dialog`. Utilidades: `ui-sr` (sólo lector de pantalla), `ui-mono`, `ui-ic`.
 
 ## Convenciones y decisiones clave (leer antes de tocar)
 

@@ -4,6 +4,8 @@
 import { parseSVG, type ParsedSVG } from './svgpath.ts';
 import { baseName, guessCodepoint, codepointLabel, parseCodepointInput } from './glyphmap.ts';
 import { buildFont, computeAdvance, DEFAULT_METRICS, type FontMetrics, type GlyphInput } from './fontbuild.ts';
+import { mountShell } from './ui/shell.ts';
+import { downloadBlob } from './ui/download.ts';
 
 const SESSION_KEY = 'dt-fonts-session';
 const PREVIEW_FAMILY = 'DTFontPreview';
@@ -28,21 +30,6 @@ interface State {
 }
 
 const TEMPLATE = `
-  <div class="tool-fonts">
-    <header class="topbar">
-      <div class="topbar-left">
-        <a class="back-link" href="#/">← Inicio</a>
-        <h1>Constructor de Fuentes</h1>
-      </div>
-      <div class="topbar-actions">
-        <div class="export-actions" id="export-actions">
-          <button id="add-svgs" type="button">Agregar SVGs</button>
-          <button id="export-otf" type="button" class="primary">Descargar .otf</button>
-        </div>
-      </div>
-    </header>
-    <main class="layout">
-      <section class="stage" id="fn-stage">
         <div class="fn-empty" id="fn-empty">
           <p>Arrastrá acá los SVGs de tus glifos (uno por archivo) o usá «Agregar SVGs».</p>
           <p class="fn-empty-sub">El nombre del archivo define el carácter: <code>A.svg</code>, <code>ampersand.svg</code>, <code>uni00E9.svg</code>. Los que no se reconozcan van al área de uso privado.</p>
@@ -51,23 +38,27 @@ const TEMPLATE = `
           <div class="fn-sample" id="fn-sample"></div>
           <p class="fn-build-msg" id="fn-build-msg"></p>
           <div class="fn-grid" id="fn-grid"></div>
-        </div>
-      </section>
-      <aside class="controls" id="fn-controls"></aside>
-    </main>
-    <div id="mobile-actions-slot"></div>
-  </div>`;
+        </div>`;
 
 export function mountFonts(app: HTMLElement): () => void {
-  app.innerHTML = TEMPLATE;
+  const shell = mountShell(app, {
+    toolId: 'fonts',
+    actions: [
+      { id: 'add', label: 'Agregar SVGs', icon: 'upload', onClick: () => fileInput.click() },
+      { id: 'otf', label: 'Descargar .otf', icon: 'download', variant: 'primary', onClick: () => exportOtf() },
+    ],
+  });
+  shell.root.classList.add('tool-fonts');
+  const { stage } = shell;
+  stage.classList.add('stage');
+  stage.innerHTML = TEMPLATE;
 
-  const stage = app.querySelector<HTMLElement>('#fn-stage')!;
   const empty = app.querySelector<HTMLElement>('#fn-empty')!;
   const preview = app.querySelector<HTMLElement>('#fn-preview')!;
   const sampleEl = app.querySelector<HTMLElement>('#fn-sample')!;
   const buildMsg = app.querySelector<HTMLElement>('#fn-build-msg')!;
   const grid = app.querySelector<HTMLElement>('#fn-grid')!;
-  const controls = app.querySelector<HTMLElement>('#fn-controls')!;
+  const controls = shell.panel;
 
   const state: State = loadSession() ?? {
     family: 'Mi Fuente',
@@ -489,12 +480,11 @@ export function mountFonts(app: HTMLElement): () => void {
   fileInput.accept = '.svg,image/svg+xml';
   fileInput.multiple = true;
   fileInput.hidden = true;
-  app.appendChild(fileInput);
+  shell.root.appendChild(fileInput);
   fileInput.addEventListener('change', () => {
     if (fileInput.files) addFiles(fileInput.files);
     fileInput.value = '';
   });
-  app.querySelector<HTMLButtonElement>('#add-svgs')!.addEventListener('click', () => fileInput.click());
 
   stage.addEventListener('dragover', (e) => {
     e.preventDefault();
@@ -508,7 +498,7 @@ export function mountFonts(app: HTMLElement): () => void {
   });
 
   // ---------- exportar ----------
-  app.querySelector<HTMLButtonElement>('#export-otf')!.addEventListener('click', () => {
+  function exportOtf(): void {
     const glyphs = validGlyphs();
     if (!glyphs.length) {
       alert('Agregá al menos un SVG con contornos.');
@@ -520,20 +510,8 @@ export function mountFonts(app: HTMLElement): () => void {
       metrics: state.metrics,
     });
     const safe = (state.family || 'MiFuente').replace(/[^\w.-]+/g, '-');
-    download(new Blob([buffer], { type: 'font/otf' }), `${safe}.otf`);
-  });
-
-  // ---------- responsive / layout ----------
-  const exportActions = app.querySelector<HTMLElement>('#export-actions')!;
-  const topbarActions = app.querySelector<HTMLElement>('.topbar-actions')!;
-  const mobileSlot = app.querySelector<HTMLElement>('#mobile-actions-slot')!;
-  const mobileMq = window.matchMedia('(max-width: 760px)');
-  function placeExportActions(): void {
-    if (mobileMq.matches) mobileSlot.appendChild(exportActions);
-    else topbarActions.appendChild(exportActions);
+    downloadBlob(new Blob([buffer], { type: 'font/otf' }), `${safe}.otf`);
   }
-  placeExportActions();
-  mobileMq.addEventListener('change', placeExportActions);
 
   buildControls();
   refresh();
@@ -542,7 +520,7 @@ export function mountFonts(app: HTMLElement): () => void {
     saveSession();
     if (currentFace) document.fonts.delete(currentFace);
     if (buildTimer != null) clearTimeout(buildTimer);
-    mobileMq.removeEventListener('change', placeExportActions);
+    shell.destroy();
   };
 
   // ---------- sesión ----------
@@ -573,13 +551,4 @@ export function mountFonts(app: HTMLElement): () => void {
       return null;
     }
   }
-}
-
-function download(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.download = filename;
-  a.href = url;
-  a.click();
-  URL.revokeObjectURL(url);
 }

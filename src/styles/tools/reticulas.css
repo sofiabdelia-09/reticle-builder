@@ -1,0 +1,24 @@
+/* Constructor de Retículas. El resto de la interfaz es del kit (ui.css). */
+
+/* La hoja se ajusta a este hueco; abajo queda libre la barra de información. */
+.rt-preview {
+  position: absolute;
+  inset: 24px 24px 64px;
+}
+
+.rt-preview svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.6));
+}
+
+.rt-invalid {
+  color: #ff8fa5;
+}
+
+@media (max-width: 760px) {
+  .rt-preview {
+    inset: 12px 12px 56px;
+  }
+}

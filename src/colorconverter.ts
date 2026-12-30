@@ -12,6 +12,8 @@ import {
   harmony,
 } from './color.ts';
 import { buildAseBlob } from './ase.ts';
+import { mountShell } from './ui/shell.ts';
+import { downloadBlob } from './ui/download.ts';
 
 const PALETTE_KEY = 'dt-palette';
 
@@ -53,14 +55,8 @@ const GROUPS: { id: string; title: string; channels: Channel[] }[] = [
 ];
 
 export function mountColorConverter(app: HTMLElement): () => void {
-  app.innerHTML = `
-    <div class="tool-color">
-      <header class="topbar">
-        <div class="topbar-left">
-          <a class="back-link" href="#/">← Inicio</a>
-          <h1>Conversor de Color</h1>
-        </div>
-      </header>
+  const shell = mountShell(app, { toolId: 'color', layout: 'full' });
+  shell.stage.innerHTML = `
       <div class="cc-body">
         <div class="cc-top">
           <div class="cc-preview" id="cc-preview"></div>
@@ -98,8 +94,7 @@ export function mountColorConverter(app: HTMLElement): () => void {
             </span>
           </div>
         </div>
-      </div>
-    </div>`;
+      </div>`;
 
   const preview = app.querySelector<HTMLElement>('#cc-preview')!;
   const hexInput = app.querySelector<HTMLInputElement>('#cc-hex')!;
@@ -428,16 +423,7 @@ export function mountColorConverter(app: HTMLElement): () => void {
   }
 
   renderAll();
-  return () => {};
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.download = filename;
-  a.href = url;
-  a.click();
-  URL.revokeObjectURL(url);
+  return () => shell.destroy();
 }
 
 async function copyToButton(text: string, btn: HTMLButtonElement): Promise<void> {
