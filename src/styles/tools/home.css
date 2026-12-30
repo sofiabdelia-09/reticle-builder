@@ -1,126 +1,369 @@
-/* Inicio. */
+/* Inicio (prefijo hm-). Portada + tarjetas con una muestra de cada herramienta
+   (los dibujos están en src/home-art.ts). */
 
-/* ---------- Home ---------- */
-.home {
+/* El fondo va acá y no se hereda del <body>: en el celular la página scrollea y
+   el degradado del body, que mide una pantalla, se repetiría con un corte. */
+.hm-root {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: clamp(1.5rem, 6vw, 4rem) clamp(1rem, 5vw, 3rem);
+  padding: clamp(28px, 5vw, 56px) clamp(16px, 4vw, 48px) 64px;
+  background:
+    radial-gradient(1100px 600px at 12% -60px, var(--bg-glow-1), transparent 60%) no-repeat,
+    radial-gradient(900px 500px at 100% 0, var(--bg-glow-2), transparent 55%) no-repeat,
+    var(--bg);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
-.home-header {
-  max-width: 1040px;
-  margin: 0 auto 2.4rem;
-  text-align: center;
+.hm-hero,
+.hm-main {
+  max-width: 1160px;
+  margin: 0 auto;
 }
 
-.home-title {
-  font-size: clamp(1.8rem, 5vw, 2.8rem);
-  margin: 0 0 0.5rem;
-  letter-spacing: 0.02em;
+/* ---------- portada ---------- */
+.hm-brand {
+  width: fit-content;
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   background: linear-gradient(90deg, var(--accent), var(--accent-2));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
-.home-subtitle {
+.hm-title {
+  max-width: 20ch;
+  margin: 0 0 var(--sp-4);
+  font-size: clamp(1.75rem, 4.4vw, 2.9rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.hm-promises {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
   margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+
+.hm-promises li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hm-promises .ui-ic {
+  color: var(--accent);
+}
+
+/* ---------- grupos ---------- */
+.hm-group {
+  margin-top: 36px;
+}
+
+.hm-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.hm-group-head .ui-group-title {
+  font-size: var(--fs-sm);
+}
+
+.hm-group-note {
+  margin: 0;
+  font-size: var(--fs-md);
   color: var(--muted);
-  font-size: 1.02rem;
 }
 
-.tool-grid {
-  max-width: 1040px;
-  margin: 0 auto;
+.hm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 1.1rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.tool-card {
+.hm-grid--lead {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ---------- tarjeta ---------- */
+.hm-card {
   position: relative;
-  display: block;
-  text-decoration: none;
-  color: var(--text);
-  background: linear-gradient(180deg, rgba(22, 32, 27, 0.7), rgba(14, 21, 18, 0.7));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 1.5rem;
-  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  overflow: hidden;
+  transition: border-color var(--dur-1), background var(--dur-1), box-shadow var(--dur-1),
+    transform var(--dur-1) var(--ease);
 }
 
-.tool-card:not(.is-soon):hover {
-  transform: translateY(-3px);
+.hm-card.is-featured {
+  grid-column: span 2;
+  border-color: var(--accent-line);
+}
+
+.hm-card:hover {
   border-color: var(--accent);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 24px rgba(51, 255, 136, 0.12);
+  background: var(--panel-2);
+  box-shadow: var(--shadow-2);
 }
 
-.tool-card.is-soon {
-  opacity: 0.55;
-  cursor: default;
+.hm-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 14px var(--sp-4) var(--sp-4);
 }
 
-.tool-icon {
-  width: 48px;
-  height: 48px;
+.hm-name {
   display: flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  margin-bottom: 1rem;
+  gap: var(--sp-2);
+  margin: 0 0 6px;
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.hm-name .ui-ic {
   color: var(--accent);
-  background: rgba(51, 255, 136, 0.08);
-  border: 1px solid rgba(51, 255, 136, 0.18);
 }
 
-.tool-icon svg {
-  width: 26px;
-  height: 26px;
+.hm-link {
+  color: var(--text);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.tool-card h2 {
-  font-size: 1.1rem;
-  margin: 0 0 0.4rem;
-}
-
-.tool-card p {
-  margin: 0;
-  font-size: 0.88rem;
-  color: var(--muted);
-  line-height: 1.5;
-}
-
-.tool-badge {
+/* Toda la tarjeta es el enlace, y el foco se dibuja en su borde. */
+.hm-link::after {
+  content: "";
   position: absolute;
-  top: 1.1rem;
-  right: 1.1rem;
-  font-size: 0.66rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--accent-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.15rem 0.5rem;
+  inset: 0;
+  border-radius: var(--r-lg);
 }
 
-.tool-badge.is-new {
-  color: #04140a;
+.hm-link:focus-visible {
+  outline: none;
+}
+
+.hm-link:focus-visible::after {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
+.hm-badge {
+  padding: 2px var(--sp-2);
+  border-radius: var(--r-full);
+  background: var(--accent-gradient);
+  color: var(--on-accent);
+  font-size: var(--fs-xs);
   font-weight: 700;
-  border-color: transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
 }
 
-.tool-card.is-featured {
-  border-color: rgba(51, 255, 136, 0.38);
-  background:
-    radial-gradient(120% 90% at 100% 0%, rgba(34, 211, 238, 0.1), transparent 60%),
-    linear-gradient(180deg, rgba(22, 32, 27, 0.7), rgba(14, 21, 18, 0.7));
-  box-shadow: 0 0 28px rgba(51, 255, 136, 0.07);
+.hm-desc {
+  margin: 0 0 var(--sp-3);
+  max-width: 62ch;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.hm-out {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin-top: auto;
+  font-size: var(--fs-xs);
+}
+
+.hm-out-label {
+  flex: none;
+  color: var(--muted);
+}
+
+.hm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hm-chips li {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  font-weight: 600;
+}
+
+/* ---------- muestra ---------- */
+.hm-art {
+  flex: none;
+  height: 168px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface-canvas);
+  overflow: hidden;
+}
+
+.hm-grid--lead .hm-art {
+  height: 240px;
+}
+
+.hm-card.is-featured .hm-art {
+  background: radial-gradient(60% 90% at 50% 40%, var(--bg-glow-1), var(--surface-canvas));
+}
+
+.hm-art svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible; /* recorta .hm-art, no el viewBox */
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.hm-art text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre;
+}
+
+.hm-art .f-accent { fill: var(--accent); }
+.hm-art .f-accent2 { fill: var(--accent-2); }
+.hm-art .f-accent3 { fill: var(--accent-3); }
+.hm-art .f-danger { fill: var(--danger); }
+.hm-art .f-warn { fill: var(--warn); }
+.hm-art .f-text { fill: var(--text); }
+.hm-art .f-muted { fill: var(--muted); }
+.hm-art .f-panel2 { fill: var(--field-border); }
+.hm-art .f-canvas { fill: var(--surface-canvas); }
+.hm-art .f-sheet { fill: var(--panel-2); }
+.hm-art .f-piece,
+.hm-art .f-glyph,
+.hm-art .f-module { fill: var(--accent-soft); }
+.hm-art .f-page { fill: var(--panel-2); }
+.hm-art .f-ink { fill: var(--text); }
+.hm-art .f-floor { fill: var(--panel); }
+.hm-art .f-lit { fill: var(--text); }
+.hm-art .f-mid { fill: color-mix(in srgb, var(--text) 78%, var(--bg)); }
+.hm-art .f-shade { fill: color-mix(in srgb, var(--text) 52%, var(--bg)); }
+
+.hm-art .s-accent { stroke: var(--accent); }
+.hm-art .s-accent2 { stroke: var(--accent-2); }
+.hm-art .s-line { stroke: var(--border); }
+.hm-art .s-muted { stroke: var(--field-border); }
+.hm-art .s-ink { stroke: var(--muted); }
+.hm-art .s-grid { stroke: var(--border-soft); }
+.hm-art .s-piece,
+.hm-art .s-module { stroke: var(--accent-line); }
+.hm-art .s-lit { stroke: color-mix(in srgb, var(--text) 78%, var(--bg)); }
+.hm-art .s-shade { stroke: color-mix(in srgb, var(--text) 62%, var(--bg)); }
+
+/* Prendas oscuras: así el verde del diseño resalta. */
+.hm-art .stop-lit { stop-color: color-mix(in srgb, var(--text) 30%, var(--bg)); }
+.hm-art .stop-shade { stop-color: color-mix(in srgb, var(--text) 12%, var(--bg)); }
+.hm-card--mockup .f-lit { fill: color-mix(in srgb, var(--text) 34%, var(--bg)); }
+.hm-card--mockup .f-mid { fill: color-mix(in srgb, var(--text) 24%, var(--bg)); }
+.hm-card--mockup .f-shade { fill: color-mix(in srgb, var(--text) 14%, var(--bg)); }
+.hm-card--mockup .s-lit { stroke: color-mix(in srgb, var(--text) 20%, var(--bg)); }
+.hm-card--mockup .s-shade { stroke: color-mix(in srgb, var(--text) 12%, var(--bg)); }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hm-card:hover {
+    transform: translateY(-2px);
+  }
+
+  .hm-card:hover .hm-art svg {
+    transform: scale(1.04);
+  }
+}
+
+/* ---------- tamaños ---------- */
+@media (max-width: 1080px) {
+  .hm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* La que acompaña a la destacada ocupa la fila, con la muestra al costado. */
+  .hm-grid--lead .hm-card {
+    grid-column: 1 / -1;
+  }
+
+  .hm-grid--lead .hm-card:not(.is-featured) {
+    flex-direction: row;
+  }
+
+  .hm-grid--lead .hm-card:not(.is-featured) .hm-art {
+    width: 42%;
+    height: auto;
+    min-height: 180px;
+    border-right: 1px solid var(--border-soft);
+    border-bottom: none;
+  }
+
+  .hm-grid--lead .hm-card:not(.is-featured) .hm-body {
+    justify-content: center;
+  }
+
+  .hm-grid--lead .hm-card:not(.is-featured) .hm-out {
+    margin-top: 0;
+  }
 }
 
 @media (max-width: 760px) {
-  .home {
-    flex: none;
+  .hm-root {
+    flex: 1 0 auto;
     overflow: visible;
+    padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 620px) {
+  .hm-grid,
+  .hm-grid--lead {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-3);
+  }
+
+  .hm-grid--lead .hm-card:not(.is-featured) {
+    flex-direction: column;
+  }
+
+  .hm-art,
+  .hm-grid--lead .hm-art,
+  .hm-grid--lead .hm-card:not(.is-featured) .hm-art {
+    width: auto;
+    height: 160px;
+    min-height: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .hm-card.is-featured {
+    grid-column: auto;
   }
 }
