@@ -12,6 +12,7 @@ import { PRODUCTS, defaultOptions, getProduct, resolvePrintAreas } from './regis
 import { DEMO_ARTS, pickDemoArt, type DemoArt } from './demoart.ts';
 import { zipStore } from './zip.ts';
 import { createColorPicker } from '../colorpicker.ts';
+import { createToolSwitch } from '../ui/toolswitch.ts';
 import { icon } from './ui-icons.ts';
 import { clearSession, defaultSession, hydrateArt, imageStore, loadSession, pruneImages, saveSession, type BgMode, type ImgFormat, type Session, type TabId, type ViewMode } from './ui-session.ts';
 import type { ArtAreaState, ArtHit, Backdrop, CameraView, OptionValue, PrintArea, ProductDef, ProductOption, Studio } from './types.ts';
@@ -496,6 +497,9 @@ function start(app: HTMLElement, restart: () => void): () => void {
     </div>
     <input type="file" class="m3-file" accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif" multiple hidden />
   `;
+  const toolSwitch = createToolSwitch('mockup');
+  root.querySelector('.m3-title')!.after(toolSwitch.el);
+  disposers.push(toolSwitch.destroy);
   app.appendChild(root);
 
   const q = <T extends HTMLElement>(sel: string): T => root.querySelector<T>(sel)!;
