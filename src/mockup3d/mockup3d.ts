@@ -381,10 +381,6 @@ function start(app: HTMLElement, restart: () => void): () => void {
       <div class="m3-top-left">
         <a class="back-link m3-back" href="#/" title="Volver al inicio">← <span>Inicio</span></a>
         <h1 class="m3-title"><span>Estudio de </span>Mockups <em>3D</em></h1>
-        <nav class="mk-switch" aria-label="Modo del generador de mockups">
-          <a href="#/mockup" class="is-active" aria-current="page" title="Productos 3D listos para vestir con tu diseño"><span class="mk-long">Estudio 3D</span><span class="mk-short">3D</span></a>
-          <a href="#/mockup-foto" title="Diseñá sobre la foto de tu propia prenda"><span class="mk-long">Desde una foto</span><span class="mk-short">Foto</span></a>
-        </nav>
       </div>
       <div class="m3-top-actions">
         <button type="button" class="m3-iconbtn" data-act="help" title="Atajos de teclado (?)" aria-label="Atajos de teclado">${icon('help')}</button>

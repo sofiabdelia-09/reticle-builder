@@ -18,49 +18,6 @@
   color: var(--text);
 }
 
-/* ---------- Conmutador Estudio 3D / Desde una foto (topbar de ambos mockups) ---------- */
-.mk-switch {
-  flex: none;
-  display: inline-flex;
-  padding: 3px;
-  gap: 2px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: rgba(7, 11, 9, 0.55);
-}
-
-.mk-switch a {
-  padding: 0.32rem 0.8rem;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--muted);
-  transition: color 0.15s, background 0.15s;
-}
-
-/* Etiquetas cortas: sólo donde el topbar no tiene lugar (el estudio en mobile). */
-.mk-short {
-  display: none;
-}
-
-.mk-switch a:hover {
-  color: var(--text);
-}
-
-.mk-switch a.is-active {
-  color: var(--accent);
-  background: rgba(51, 255, 136, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(51, 255, 136, 0.28);
-}
-
-.mk-switch a:focus-visible {
-  outline: 2px solid var(--accent-2);
-  outline-offset: 1px;
-}
-
 .control-group {
   margin-bottom: 1.4rem;
 }
@@ -404,8 +361,7 @@
   align-items: safe start;
   justify-content: safe start;
 }
-.pa-stage.pa-zoomed .pa-canvas-wrap,
-.pa-stage.pa-zoomed .mk-canvas-wrap {
+.pa-stage.pa-zoomed .pa-canvas-wrap {
   margin: auto;
 }
 
