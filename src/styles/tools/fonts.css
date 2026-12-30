@@ -1,157 +1,460 @@
-/* Constructor de Fuentes. */
+/* Constructor de Fuentes (prefijo fn-). El resto de la interfaz es del kit (ui.css). */
 
-/* ---------- Constructor de Fuentes ---------- */
-.tool-fonts .stage {
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 1.25rem;
-}
-.tool-fonts .stage.is-dragover {
-  box-shadow: inset 0 0 0 2px var(--accent);
+/* ---------- lienzo ---------- */
+/* Arriba la vista previa, abajo el mapa: sólo el mapa se desplaza. */
+.fn-work {
+  place-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.fn-empty {
-  margin: auto;
-  max-width: 520px;
-  color: var(--muted);
-  font-size: 0.95rem;
-  text-align: center;
-  padding: 2.5rem 2rem;
-  border: 1px dashed var(--border);
-  border-radius: 12px;
+.fn-starters {
+  justify-content: center;
+  gap: 0 var(--sp-4);
 }
-.fn-empty p { margin: 0 0 0.6rem; }
-.fn-empty-sub { font-size: 0.82rem; }
-.fn-empty code {
-  background: rgba(22, 32, 27, 0.7);
-  border: 1px solid var(--border-soft);
-  border-radius: 4px;
-  padding: 0.05rem 0.3rem;
-  font-size: 0.78rem;
+
+.fn-starters .ui-btn {
+  margin-top: 0;
+}
+
+/* ---------- vista previa ---------- */
+.fn-preview {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  max-height: 52%;
+  padding: var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.fn-preview-bar {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px auto;
+  align-items: end;
+  gap: var(--sp-3) var(--sp-4);
 }
 
 .fn-sample {
-  width: 100%;
-  min-height: 1.4em;
-  padding: 1rem 1.25rem;
-  background: rgba(22, 32, 27, 0.45);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
+  flex: 0 1 auto;
+  min-height: 72px;
+  overflow: auto;
   color: var(--text);
-  line-height: 1.25;
-  word-break: break-word;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.fn-line {
+  font-family: var(--fn-font, var(--font-sans)), var(--font-sans);
+  line-height: 1.2;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.fn-build-msg {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+/* Letra que la fuente no tiene: se ve con la del sistema, apagada. */
+.fn-absent {
+  font-family: var(--font-sans);
+  color: var(--warn);
+  opacity: 0.55;
 }
-.fn-build-msg.is-error { color: #ff6b6b; }
 
-.fn-grid {
+.fn-step {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-  gap: 0.75rem;
-  width: 100%;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--sp-2);
 }
 
-.fn-card {
-  position: relative;
+.fn-step-size {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.fn-missing-list {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.6rem;
-  background: rgba(22, 32, 27, 0.5);
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+  color: var(--warn);
 }
-.fn-card.is-bad { border-color: #ff6b6b; }
 
-.fn-thumb {
+.fn-missing-list .ui-btn {
+  min-width: var(--ctl-sm);
+}
+
+.fn-problem {
+  flex: none;
+}
+
+/* ---------- mapa de caracteres ---------- */
+.fn-map-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.fn-map-bar .ui-field {
+  flex: 0 1 340px;
+}
+
+.fn-summary {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.fn-map {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--sp-4) var(--sp-4);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.fn-section-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  aspect-ratio: 1;
-  background:
-    linear-gradient(45deg, rgba(255, 255, 255, 0.04) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.04) 75%),
-    linear-gradient(45deg, rgba(255, 255, 255, 0.04) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.04) 75%);
-  background-size: 14px 14px;
-  background-position: 0 0, 7px 7px;
-  border-radius: 6px;
-  font-size: 1.6rem;
-  color: #ffb84d;
-}
-.fn-thumb img {
-  max-width: 82%;
-  max-height: 82%;
-  /* el borde del dibujo suele ser oscuro: lo invertimos para que se vea en tema oscuro */
-  filter: invert(1);
+  gap: var(--sp-2);
+  min-height: var(--ctl-sm);
+  margin: var(--sp-4) 0 var(--sp-2);
 }
 
-.fn-fname {
-  font-size: 0.72rem;
+.fn-section-head:first-child {
+  margin-top: 0;
+}
+
+.fn-section-head h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.fn-section-count {
+  flex: none;
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.fn-section-head .ui-btn {
+  margin-left: auto;
+}
+
+.fn-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: var(--sp-2);
+}
+
+.fn-cell {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  box-shadow: none;
+  transition: border-color var(--dur-1), background var(--dur-1);
+}
+
+.fn-cell:hover {
+  border-color: var(--muted);
+  box-shadow: none;
+}
+
+.fn-cell:active {
+  transform: none;
+}
+
+.fn-cell-art {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  font-size: 1.5rem;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.fn-cell-art > svg:not(.ui-ic),
+.fn-dup-art > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  fill: currentColor;
+}
+
+.fn-cell-name {
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  text-align: center;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.fn-cp {
-  width: 100%;
-  background: rgba(10, 15, 12, 0.6);
-  border: 1px solid var(--border-soft);
-  border-radius: 5px;
-  color: var(--text);
-  font-size: 0.78rem;
-  padding: 0.25rem 0.4rem;
-  font-variant-numeric: tabular-nums;
-}
-.fn-cp:focus {
-  outline: none;
-  border-color: var(--accent);
+.fn-cell.is-hole {
+  border-style: dashed;
+  background: transparent;
 }
 
-.fn-meta {
-  font-size: 0.7rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+.fn-cell.is-hole .fn-cell-art {
+  color: var(--field-border);
 }
-.fn-warn {
-  font-size: 0.68rem;
-  color: #ffb84d;
-  line-height: 1.2;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+
+.fn-cell.is-suggested .fn-cell-art {
+  color: var(--accent-2);
+  opacity: 0.6;
+}
+
+.fn-cell.is-warn {
+  border-color: var(--warn-line);
+}
+
+.fn-cell.is-error {
+  border-color: var(--danger-line);
+}
+
+.fn-cell.is-error .fn-cell-art {
+  color: var(--danger);
+}
+
+.fn-cell[aria-pressed="true"] {
+  border-color: var(--accent);
+  border-style: solid;
+  background: var(--accent-soft);
+}
+
+.fn-cell.is-drop {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.fn-cell-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--warn);
+}
+
+.fn-cell.is-error .fn-cell-badge {
+  color: var(--danger);
+}
+
+.fn-cell.is-suggested .fn-cell-badge {
+  color: var(--accent-2);
+}
+
+.fn-none {
+  margin: var(--sp-5) 0;
+  text-align: center;
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+
+/* ---------- panel ---------- */
+.fn-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.fn-pane > .ui-hint,
+.fn-pane > .ui-btn-row {
+  margin-bottom: var(--sp-3);
+}
+
+.fn-pane code,
+.ui-hint > code {
+  font-family: var(--font-mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.fn-glyph-top {
+  margin-bottom: var(--sp-4);
+}
+
+.fn-proof {
+  display: grid;
+  place-items: center;
+  height: 210px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-canvas);
   overflow: hidden;
 }
 
-.fn-del {
-  position: absolute;
-  top: 0.3rem;
-  right: 0.3rem;
-  width: 20px;
-  height: 20px;
-  padding: 0;
+.fn-proof > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  fill: var(--text);
+}
+
+.fn-proof-char {
+  font-size: 5rem;
+  line-height: 1;
+  color: var(--field-border);
+}
+
+.fn-guide {
+  fill: none;
+  stroke: var(--field-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.fn-guide.is-base {
+  stroke: var(--accent);
+}
+
+.fn-guide.is-cap,
+.fn-guide.is-x {
+  stroke-dasharray: 4 4;
+}
+
+.fn-guide.is-side {
+  stroke: var(--accent-2);
+  opacity: 0.6;
+}
+
+.fn-glyph-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
+}
+
+.fn-glyph-head strong {
+  font-size: var(--fs-xl);
+}
+
+.fn-glyph-head span {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.fn-file {
+  margin: 0;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fn-dup {
   display: flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1px solid var(--border-soft);
-  background: rgba(10, 15, 12, 0.85);
-  color: var(--muted);
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
+  gap: var(--sp-3);
+  padding: var(--sp-2);
 }
-.fn-del:hover { color: #ff6b6b; border-color: #ff6b6b; }
 
-.fn-hint {
-  margin: 0.4rem 0 0;
-  font-size: 0.75rem;
+.fn-dup-art {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
+.fn-dup-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-md);
+}
+
+.fn-dup-text span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fn-dup-text small {
+  font-size: var(--fs-xs);
   color: var(--muted);
-  line-height: 1.35;
+}
+
+/* ---------- angosto ---------- */
+@media (max-width: 1100px) {
+  .fn-preview-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .fn-text {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Celular: el lienzo es bajo, así que se desplaza entero. */
+@media (max-width: 760px) {
+  .fn-work {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .fn-preview {
+    max-height: none;
+    gap: var(--sp-2);
+    padding: var(--sp-3);
+  }
+
+  .fn-sample {
+    overflow: visible;
+  }
+
+  .fn-map-bar {
+    padding: var(--sp-3);
+  }
+
+  .fn-map-bar .ui-field {
+    flex: 1 1 100%;
+  }
+
+  .fn-map {
+    padding: 0 var(--sp-3) var(--sp-3);
+    overflow: visible;
+  }
+
+  .fn-proof {
+    height: 150px;
+  }
+
+  .fn-canvas > .ui-dropzone {
+    max-height: calc(100% - 16px);
+    gap: var(--sp-1);
+    padding: var(--sp-3);
+    overflow-y: auto;
+  }
+
+  .fn-canvas > .ui-dropzone > .ui-ic {
+    display: none;
+  }
 }

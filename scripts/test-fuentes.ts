@@ -25,6 +25,8 @@ const optional = (f: string) => load(f).catch(() => ({}));
 const V = await optional('glyphvalidate.ts');
 const T = await optional('glyphtemplate.ts');
 const P = await optional('fontproject.ts');
+const F = await optional('fontsmodel.ts');
+const X = await optional('fontsexample.ts');
 
 let failed = 0;
 let passed = 0;
@@ -400,6 +402,89 @@ test('acentos compuestos: centrados sobre la letra, sólo los que faltan', () =>
   const again = S.parseSVG(S.parsedToSVG(out[0].parsed));
   assert.deepEqual(S.cmdsBounds(again.cmds), S.cmdsBounds(out[0].parsed.cmds));
   assert.ok(reread(build([...list, ...out])).charToGlyphIndex('á') > 0);
+});
+
+// ---------- estado de la pantalla (fontsmodel.ts) ----------
+const file = (name: string, body = RECT, attrs?: string) => ({ name, text: svg(body, attrs) });
+const codes = (st: any) => st.glyphs.map((g: any) => g.codepoint);
+
+test('alta: volver a subir una letra la reemplaza y conserva sus ajustes', () => {
+  const st = F.defaultState();
+  F.importGlyphs(st, [file('A.svg'), file('B.svg'), file('logo.svg')]);
+  assert.deepEqual(codes(st), [65, 66, 0xe000]);
+  st.glyphs[0].leftBearing = 12;
+  st.glyphs[1].codepoint = cp('ß'); // elegido a mano: se respeta al volver a subir el archivo
+  const r = F.importGlyphs(st, [file('A_mayus.svg', '<rect width="5" height="5"/>'), file('B.svg'), file('logo.svg'), file('C.svg')]);
+  assert.deepEqual([r.added.length, r.replaced.length, st.glyphs.length], [1, 3, 4]);
+  assert.deepEqual(codes(st).sort((a: number, b: number) => a - b), [65, 67, cp('ß'), 0xe000]);
+  const a = st.glyphs.find((g: any) => g.codepoint === 65);
+  assert.deepEqual([a.leftBearing, a.fileName, a.parsed.cmds.length], [12, 'A_mayus.svg', 5]);
+});
+test('alta: repetidos de una misma tanda quedan los dos; lo ilegible no pisa nada', () => {
+  const st = F.defaultState();
+  F.importGlyphs(st, [file('A.svg'), file('A copy.svg')]);
+  assert.deepEqual(codes(st), [65, 65]);
+  const i = F.inspectFont(st);
+  assert.deepEqual([i.ready, i.review, i.winner.get(65).fileName], [0, 1, 'A copy.svg']);
+  const r = F.importGlyphs(st, [{ name: 'A.svg', text: 'roto' }]);
+  assert.deepEqual([r.unreadable, st.glyphs.length], [['A.svg'], 2]);
+  F.importGlyphs(st, [file('x.svg')], 65); // en el casillero de la A reemplaza a los dos
+  assert.deepEqual([codes(st), st.glyphs[0].auto], [[65], false]);
+});
+test('revisión: space.svg vacío está listo; una letra vacía no se exporta', () => {
+  const st = F.defaultState();
+  F.importGlyphs(st, [file('space.svg', ''), file('H.svg'), file('I.svg', '<path stroke="#000" fill="none" d="M0 0V9"/>')]);
+  const i = F.inspectFont(st);
+  assert.deepEqual(st.glyphs.map((g: any) => i.reports.get(g.id).level), ['ok', 'ok', 'error']);
+  assert.deepEqual([i.exported.length, i.ready, i.review], [2, 2, 1]);
+  assert.ok(i.missing.includes(cp('A')) && !i.missing.includes(cp('I')) && !i.missing.includes(32));
+  assert.deepEqual(F.missingInText('HI Hñ', i), [cp('I'), cp('ñ')]);
+});
+test('espaciado efectivo: coincide con el avance, con y sin ajustes', () => {
+  const st = F.defaultState();
+  F.importGlyphs(st, [file('H.svg')]);
+  const g = st.glyphs[0];
+  const get = () => F.effectiveSpacing(g, st, F.inspectFont(st).layout);
+  assert.deepEqual(get(), { advance: 1000, left: 200, right: 500 });
+  g.leftBearing = -400;
+  assert.deepEqual(get(), { advance: 400, left: -400, right: 500 });
+  st.metrics.advanceMode = 'content';
+  assert.deepEqual(get(), { advance: 0, left: -400, right: 60 });
+});
+test('sesión: carga las viejas, repara códigos inválidos y no lanza con basura', () => {
+  const old = JSON.stringify({
+    v: 1, family: 'Vieja', style: 'Bold', metrics: { unitsPerEm: 1000, ascender: 750, descender: -250, advanceMode: 'content', sidebearing: 40 },
+    sample: 'x', sampleSize: 50,
+    glyphs: [
+      { id: 1, fileName: 'A.svg', svgText: svg(RECT), codepoint: 65, auto: false },
+      { id: 2, fileName: 'b.svg', svgText: svg(RECT), codepoint: 0x110000, auto: false },
+      { id: 3, fileName: 'logo.svg', svgText: svg(RECT), codepoint: 0xe000, auto: true },
+      null,
+    ],
+  });
+  const { state, repaired } = F.parseSession(old);
+  assert.deepEqual([state.family, state.metrics.ascender, repaired, codes(state)], ['Vieja', 750, 1, [65, 0xe001, 0xe000]]);
+  state.glyphs[0].scale = 1.2;
+  state.metadata.author = 'Yo';
+  state.spaceAdvance = 300;
+  const back = F.parseSession(P.serializeFontProject(state)).state;
+  assert.deepEqual([back.glyphs[0].scale, back.metadata.author, back.spaceAdvance], [1.2, 'Yo', 300]);
+  for (const bad of [null, '', '{', 'null', '[]', '{"glyphs":3}', '{"format":"otro","glyphs":[]}']) assert.equal(F.parseSession(bad), null);
+});
+test('ejemplo: todas las letras salen sin avisos y arman sus acentos', () => {
+  const st = F.defaultState();
+  F.importGlyphs(st, X.EXAMPLE_FILES);
+  const first = F.inspectFont(st);
+  assert.equal(first.review, 0);
+  F.addComposed(st, [...first.suggestions.values()]);
+  const i = F.inspectFont(st);
+  assert.deepEqual([...first.suggestions.keys()].map((c) => String.fromCodePoint(c)).join(''), 'ÁÉÍÓÚÑ');
+  assert.deepEqual(F.missingInText(X.EXAMPLE_SAMPLE, i), []);
+  assert.equal(i.review, 0);
+  const o = st.glyphs.find((g: any) => g.codepoint === cp('O')).parsed.cmds;
+  assert.equal(winding(o, 360, 450), 0);
+  assert.notEqual(winding(o, 100, 450), 0);
+  assert.ok(reread(B.buildFont(i.inputs, { familyName: 'E', styleName: 'Regular', metrics: st.metrics })).charToGlyphIndex('Ñ') > 0);
 });
 
 // ---------- integración ----------
