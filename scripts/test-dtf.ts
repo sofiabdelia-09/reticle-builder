@@ -14,6 +14,9 @@ import { encodePng } from '../src/pngstream.ts';
 import { describeFill, suggestFill } from '../src/dtffill.ts';
 import { costByDesign, parsePrice } from '../src/dtfcost.ts';
 import { copyOrder, joinOrder, parseMeta, parsePresets, putPreset, splitOrder } from '../src/dtfstore.ts';
+import * as model from '../src/dtfmodel.ts';
+import type { Design, Settings } from '../src/dtfmodel.ts';
+import { drawPlacement } from '../src/dtfexport.ts';
 import { packWithinAsync } from '../src/dtfworker.ts';
 import { zipStore } from '../src/zipstore.ts';
 
@@ -465,6 +468,174 @@ await test('packWithinAsync: worker, caída al hilo principal y cancelación', a
   const main = packWithinAsync(items, ROLL, 100, 500);
   main.cancel();
   assert.equal(await main.promise, null);
+});
+
+// ====================== modelo de la pantalla ======================
+const setup = (over: Partial<Settings> = {}): Settings => ({ ...model.DEFAULTS, ...over });
+const design = (id: string, wCm: number, hCm: number, qty: number, pad = 0): Design => {
+  const full = { x: 0, y: 0, w: wCm * 100, h: hCm * 100 };
+  return {
+    id, name: id, blob: new Blob([id]), img: { id } as unknown as HTMLImageElement, url: `blob:${id}`, qty, cmPerPx: 0.01, full,
+    trim: { x: pad, y: pad, w: full.w - 2 * pad, h: full.h - 2 * pad },
+  };
+};
+const arrange = (designs: Design[], s: Settings): PackResult => pack(model.packItems(designs, s), model.packOptions(s));
+
+await test('ajustes: lee los guardados por la versión anterior y descarta lo roto', () => {
+  const old = { width: 60, auto: true, height: 100, bill: true, billCm: 50, split: true, price: 9000, gapMm: 3, marginMm: 0, rotate: false, trim: false, light: false, showFree: false, exact: true };
+  assert.deepEqual(model.parseSettings(old), { ...model.DEFAULTS, ...old });
+  assert.deepEqual(model.parseSettings({ width: 0, height: 'x', billCm: -1, gapMm: NaN, auto: 1, price: null }), model.DEFAULTS);
+  assert.deepEqual([model.parseSettings(null), model.parseSettings('x')], [model.DEFAULTS, model.DEFAULTS]);
+});
+
+await test('exportación acordada: 58 × 100 cm son 6850 × 11811 px, o 6960 × 12000 con medida exacta', () => {
+  const size = (s: Settings): number[] => [58, 100].map((cm) => model.sizePx(cm, model.exportPxPerCm(s)));
+  assert.deepEqual(size(setup()), [6850, 11811]);
+  assert.deepEqual(size(setup({ exact: true })), [6960, 12000]);
+  assert.ok(Math.abs(model.exportDpi(setup({ exact: true })) - 304.8) < 1e-9);
+});
+
+await test('cobro: metro entero, largo, plancha y tramos separados', () => {
+  const list = [design('a', 57, 50.5, 2)]; // 102 cm con márgenes
+  const roll = setup({ price: 1000 });
+  const res = arrange(list, roll);
+  assert.equal(model.totalCost(roll, res), 2000);
+  assert.equal(model.sheetLength(roll, res.sheets[0]), 200);
+  assert.equal(model.summarize(roll, res)?.headline, '2 metros');
+  assert.match(model.summarize(roll, res)!.tip, /Te pasás 2,5 cm/);
+  assert.ok(Math.abs(model.totalCost({ ...roll, bill: false }, res)! - 1025) < 1e-6);
+  for (const s of [{ ...roll, split: true }, { ...roll, auto: false }]) {
+    const two = arrange(list, s);
+    assert.equal(two.sheets.length, 2);
+    assert.equal(model.totalCost(s, two), 2000);
+  }
+  assert.equal(model.totalCost(setup(), res), null);
+});
+
+await test('partes: cortes del rollo, planchas, piezas cruzadas y espejado', () => {
+  const s = setup();
+  const list = [design('a', 57, 40, 4)];
+  const snap = model.takeSnapshot(list, s, arrange(list, s));
+  assert.equal(model.partCount(s, snap.result), 2);
+  assert.equal(model.crossingPieces(s, snap.result), 1);
+  const jobs = model.partJobs(snap);
+  assert.deepEqual(jobs.map((j) => [j.suffix, j.top, j.length, j.placements.length]), [['-metro1', 0, 100, 3], ['-metro2', 100, 100, 2]]);
+  assert.equal(model.joinedJob(snap).length, 200);
+
+  const split = setup({ split: true });
+  const parts = model.takeSnapshot(list, split, arrange(list, split));
+  assert.equal(model.crossingPieces(split, parts.result), 0);
+  assert.deepEqual(model.partJobs(parts).map((j) => [j.suffix, j.top, j.placements.length]), [['-metro1', undefined, 2], ['-metro2', undefined, 2]]);
+  const joined = model.joinedJob(parts).placements;
+  assert.deepEqual(joined.map((p) => p.y).sort((a, b) => a - b), [0.5, 41, 100.5, 141]);
+
+  const flipped = model.joinedJob({ ...parts, settings: { ...split, mirror: true } });
+  assert.equal(flipped.suffix, '-espejado');
+  flipped.placements.forEach((p, i) => assert.ok(Math.abs(p.x + p.w + joined[i].x - 58) < 1e-9));
+});
+
+await test('foto para exportar: quitar un diseño o tocar un ajuste después no cambia el archivo', () => {
+  const s = setup();
+  const list = [design('a', 10, 10, 2, 100), design('b', 20, 5, 1)];
+  const res = arrange(list, s);
+  const snap = model.takeSnapshot(list, s, res);
+  const before = JSON.stringify([model.joinedJob(snap), [...snap.art], snap.settings]);
+  list[0].trim.w = 1;
+  list.splice(0, 2);
+  s.mirror = true;
+  s.trim = false;
+  res.sheets[0].placements.length = 0;
+  assert.equal(JSON.stringify([model.joinedJob(snap), [...snap.art], snap.settings]), before);
+  assert.equal(snap.art.size, 2);
+  assert.ok(model.joinedJob(snap).placements.every((p) => snap.art.has(p.id)));
+  // si faltara una imagen, no se exporta en silencio
+  const other = [design('a', 10, 10, 1)];
+  assert.throws(() => model.takeSnapshot([], setup(), arrange(other, setup())), /Falta la imagen/);
+});
+
+await test('un acomodo ya logrado se conserva al recargar y al quitar copias', () => {
+  const s = setup();
+  const a = design('a', 10, 10, 3);
+  // acomodo peor que el de `pack`, para reconocerlo
+  const spread = (tops: number[]): PackResult => ({
+    sheets: [{ width: 58, height: Math.max(...tops) + 10.5, placements: tops.map((y) => ({ id: 'a', x: 0.5, y, w: 10, h: 10, rotated: false })) }],
+    unplaced: [],
+  });
+  const kept = model.parseKept(JSON.stringify({ options: model.optionsKey(s), result: spread([0.5, 20, 40]) }));
+  assert.ok(kept);
+  const items = model.packItems([a], s);
+  const fresh = pack(items, ROLL);
+  assert.equal(model.chooseLayout(s, items, fresh, kept), kept.result); // mismo pedido, mismo precio: no se mueve
+  assert.equal(model.chooseLayout(setup({ gapMm: 6 }), items, fresh, kept), fresh); // otros ajustes
+  assert.equal(model.chooseLayout(s, [...items, items[0]], fresh, kept), fresh); // una pieza que no estaba
+  assert.equal(model.chooseLayout(s, items.slice(1), fresh, kept), fresh); // igual de caro: gana el nuevo
+
+  // el nuevo se pasa al segundo metro y el guardado, sin una copia, no
+  const costly = spread([0.5, 20, 95]);
+  const less = model.chooseLayout(s, items.slice(1), { ...costly, sheets: [{ ...costly.sheets[0], placements: costly.sheets[0].placements.slice(1) }] }, kept);
+  assert.equal(less.sheets[0].height, 30.5);
+  assert.equal(less.sheets[0].placements.length, 2);
+
+  const bad = (res: PackResult, options = model.optionsKey(s)): unknown => model.parseKept(JSON.stringify({ options, result: res }));
+  assert.equal(bad(spread([0.5, 5])), null); // encimadas
+  assert.equal(bad(spread([0])), null); // sobre el margen
+  assert.equal(bad(spread([0.5]), 'x'), null);
+  assert.deepEqual([model.parseKept(undefined), model.parseKept('{'), model.parseKept('{}')], [null, null, null]);
+});
+
+await test('sumar una sugerencia nunca pasa al metro siguiente', () => {
+  const rnd = random(5);
+  let tried = 0;
+  for (let c = 0; c < 60; c++) {
+    const s = setup({ split: c % 3 === 0 });
+    const list = Array.from({ length: 1 + (c % 4) }, (_, i) => design(`d${i}`, 4 + Math.round(rnd() * 20), 4 + Math.round(rnd() * 20), 1 + Math.floor(rnd() * 6)));
+    const res = arrange(list, s);
+    const paid = (r: PackResult): number => r.sheets.reduce((n, x) => n + model.sheetLength(s, x), 0);
+    for (const fill of suggestFill(model.packItems(list, s), res, model.packOptions(s), s.split ? 0 : s.billCm, 60).slice(0, 3)) {
+      tried++;
+      const more = list.map((d) => ({ ...d, qty: d.qty + (fill.add.find((x) => x.id === d.id)?.count ?? 0) }));
+      const items = model.packItems(more, s);
+      // ida y vuelta por el pedido guardado
+      const kept = model.parseKept(model.toSaved(s, { options: model.optionsKey(s), result: fill.result }).layout);
+      assert.ok(kept, 'el acomodo guardado es válido');
+      const next = model.chooseLayout(s, items, pack(items, model.packOptions(s)), kept);
+      assert.ok(paid(next) <= paid(res) + 1e-6);
+      checkResult(next, items, model.packOptions(s));
+    }
+  }
+  assert.ok(tried > 50);
+});
+
+await test('espejar: cada punto de cada pieza cae en su reflejo', () => {
+  // un contexto mínimo que sigue la matriz y anota dónde cae cada imagen
+  const corners = (p: { x: number; y: number; w: number; h: number; rotated: boolean }, mirrored: boolean): number[][] => {
+    let m = [1, 0, 0, 1, 0, 0];
+    const mul = (n: number[]): void => {
+      m = [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+    };
+    let out: number[][] = [];
+    const ctx = {
+      save() {}, restore() {},
+      translate: (x: number, y: number) => mul([1, 0, 0, 1, x, y]),
+      scale: (x: number, y: number) => mul([x, 0, 0, y, 0, 0]),
+      rotate: (a: number) => mul([Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0]),
+      drawImage: (...a: number[]) => {
+        const [x, y, w, h] = a.slice(5);
+        out = [[x, y], [x + w, y], [x, y + h]].map(([u, v]) => [m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]]);
+      },
+    } as unknown as CanvasRenderingContext2D;
+    drawPlacement(ctx, { id: 'a', ...p }, 10, new Map([['a', { img: {} as HTMLImageElement, box: { x: 0, y: 0, w: 1, h: 1 } }]]), mirrored);
+    return out;
+  };
+  for (const rotated of [false, true]) {
+    const p = { id: 'a', x: 3, y: 7, w: 20, h: 12, rotated };
+    const normal = corners(p, false);
+    const flipped = corners(mirrorPlacements([p], 58)[0], true);
+    normal.forEach(([x, y], i) => {
+      assert.ok(Math.abs(flipped[i][0] - (580 - x)) < 1e-6);
+      assert.ok(Math.abs(flipped[i][1] - y) < 1e-6);
+    });
+  }
 });
 
 // ====================== tiempos ======================
