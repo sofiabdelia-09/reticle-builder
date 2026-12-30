@@ -7,16 +7,26 @@ export interface ToolSwitch {
   destroy: () => void;
 }
 
-/** Botón que despliega todas las herramientas. El menú se ancla a <body> para
- *  que no lo recorte la barra. En el celular el botón muestra el nombre corto. */
-export function createToolSwitch(current: ToolId): ToolSwitch {
+/** Botón que despliega todas las herramientas: muestra el ícono y el nombre de
+ *  la actual (el corto en el celular) o, sin `current` (en el inicio),
+ *  "Herramientas". El menú se ancla a <body> para que no lo recorte la barra. */
+export function createToolSwitch(current: ToolId | null): ToolSwitch {
   const btn = el('button', 'sh-switch');
   btn.type = 'button';
-  btn.title = 'Cambiar de herramienta';
   btn.setAttribute('aria-haspopup', 'menu');
   btn.setAttribute('aria-expanded', 'false');
-  btn.setAttribute('aria-label', `${getTool(current).shortName}: cambiar de herramienta`);
-  btn.append(el('span', 'sh-switch-name', getTool(current).shortName), iconEl('chevronDown', 16));
+  if (current) {
+    const tool = getTool(current);
+    btn.title = 'Cambiar de herramienta';
+    btn.setAttribute('aria-label', `${tool.name}: cambiar de herramienta`);
+    const tile = el('span', 'sh-switch-icon');
+    tile.append(iconEl(tool.icon, 18));
+    btn.append(tile, el('span', 'sh-switch-name', tool.name), el('span', 'sh-switch-short', tool.shortName));
+  } else {
+    btn.classList.add('sh-switch--all');
+    btn.append(el('span', undefined, 'Herramientas'));
+  }
+  btn.append(iconEl('chevronDown', 16));
 
   const menu = el('div', 'sh-menu');
   menu.id = uid('menu');
@@ -38,7 +48,12 @@ export function createToolSwitch(current: ToolId): ToolSwitch {
       a.href = `#${t.route}`;
       a.tabIndex = -1;
       a.setAttribute('role', 'menuitem');
-      a.append(iconEl(t.icon, 20), el('span', undefined, t.name));
+      const tile = el('span', 'sh-menu-icon');
+      tile.append(iconEl(t.icon, 20));
+      const text = el('span', 'sh-menu-text');
+      text.append(el('span', 'sh-menu-name', t.name), el('span', 'sh-menu-desc', t.tagline));
+      a.append(tile, text);
+      a.setAttribute('aria-label', t.name);
       if (t.id === current) {
         a.setAttribute('aria-current', 'page');
         a.append(iconEl('check', 16));

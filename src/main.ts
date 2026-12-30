@@ -88,7 +88,7 @@ function route(focus: boolean): void {
   if (tool) {
     mountLazy(tool, focus);
   } else {
-    renderHome(app);
+    cleanup = renderHome(app);
     if (focus) focusHeading();
   }
 }

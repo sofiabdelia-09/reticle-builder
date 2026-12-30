@@ -16,6 +16,8 @@ export interface ToolDef {
   icon: IconName;
   /** Una línea. */
   description: string;
+  /** Tres o cuatro palabras, para el menú de la barra. */
+  tagline: string;
   group: ToolGroup;
   /** Qué te llevás: formatos de salida. */
   outputs: string[];
@@ -31,6 +33,7 @@ export const TOOLS: ToolDef[] = [
     shortName: 'DTF',
     icon: 'toolDtf',
     description: 'Cargá tus diseños y se acomodan solos en la plancha, para pagar menos metros.',
+    tagline: 'Planchas que gastan menos metros',
     group: 'Producción',
     outputs: ['PNG a 300 DPI', 'ZIP'],
   },
@@ -41,6 +44,7 @@ export const TOOLS: ToolDef[] = [
     shortName: 'Mockups',
     icon: 'toolMockup',
     description: 'Mirá tu diseño puesto en remeras, tazas, bolsas y packaging. Giralo, elegí colores y escena, y sacá las fotos.',
+    tagline: 'Tu diseño puesto en el producto',
     group: 'Producción',
     outputs: ['PNG', 'JPG', 'WebP', 'ZIP de vistas', 'Video'],
     badge: 'Nuevo',
@@ -52,6 +56,7 @@ export const TOOLS: ToolDef[] = [
     shortName: 'Retículas',
     icon: 'toolReticulas',
     description: 'Columnas, márgenes y cuadrículas a la medida de tu página, para diagramar encima.',
+    tagline: 'Columnas y márgenes a medida',
     group: 'Diseño',
     outputs: ['SVG', 'PNG', 'PDF'],
   },
@@ -62,6 +67,7 @@ export const TOOLS: ToolDef[] = [
     shortName: 'Color',
     icon: 'toolColor',
     description: 'Pasá un color de pantalla a imprenta y al revés, y armá tu paleta.',
+    tagline: 'De pantalla a imprenta, y paletas',
     group: 'Diseño',
     outputs: ['ASE para Adobe', 'CSS', 'JSON', 'SVG'],
   },
@@ -72,6 +78,7 @@ export const TOOLS: ToolDef[] = [
     shortName: 'Pixel Art',
     icon: 'toolPixel',
     description: 'Convertí cualquier imagen en pixel art y retocala cuadrito por cuadrito.',
+    tagline: 'Imágenes en cuadritos, editables',
     group: 'Diseño',
     outputs: ['SVG', 'PNG'],
   },
@@ -82,6 +89,7 @@ export const TOOLS: ToolDef[] = [
     shortName: 'Fuentes',
     icon: 'toolFonts',
     description: 'Dibujá tus letras, soltá los SVG y llevate una tipografía lista para instalar.',
+    tagline: 'De tus SVG a una tipografía',
     group: 'Diseño',
     outputs: ['Fuente OTF'],
   },

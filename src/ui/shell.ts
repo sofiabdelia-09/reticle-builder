@@ -1,5 +1,6 @@
 import { getTool, type ToolId } from '../tools.ts';
 import { button, type Button } from './controls.ts';
+import { createBrand } from './brand.ts';
 import { el } from './dom.ts';
 import { iconEl, type IconName } from './icons.ts';
 import { createToolSwitch } from './toolswitch.ts';
@@ -31,7 +32,7 @@ export interface ShellOptions {
 
 export interface Shell {
   root: HTMLElement;
-  /** El <h1> con el nombre de la herramienta. */
+  /** El <h1> con el nombre de la herramienta (oculto a la vista). */
   title: HTMLElement;
   /** Zona de trabajo (<main>). Poné adentro un `.ui-canvas` para el marco. */
   stage: HTMLElement;
@@ -46,8 +47,8 @@ export interface Shell {
   destroy: () => void;
 }
 
-/** Armazón común: barra de 56px con inicio, nombre, selector de herramientas y
- *  acciones; abajo, lienzo y panel. Reemplaza todo el contenido de `app`. */
+/** Armazón común: barra de 56px con la marca (lleva al inicio), el selector de
+ *  herramientas y las acciones; abajo, lienzo y panel. Reemplaza todo el contenido de `app`. */
 export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   const tool = getTool(opts.toolId);
   const full = opts.layout === 'full';
@@ -56,14 +57,11 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   // ---- barra ----
   const bar = el('header', 'sh-bar');
   const left = el('div', 'sh-bar-left');
-  const home = el('a', 'sh-home');
-  home.href = '#/';
-  home.title = 'Volver al inicio';
-  home.setAttribute('aria-label', 'Volver al inicio');
-  home.append('← ', el('span', undefined, 'Inicio'));
-  const title = el('h1', 'sh-title', tool.name);
+  // El nombre visible va en el selector; el <h1> queda para lectores de
+  // pantalla y para el foco al cambiar de ruta.
+  const title = el('h1', 'ui-sr', tool.name);
   const sw = createToolSwitch(tool.id);
-  left.append(home, title, sw.el);
+  left.append(createBrand(), title, sw.el);
 
   const right = el('div', 'sh-actions');
   const actions = new Map<string, Button>();
