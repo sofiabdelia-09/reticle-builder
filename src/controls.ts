@@ -1,8 +1,11 @@
-import { MAX_BLEED_MM, MAX_TRACKS, computeGrid, marginsFromRatio, pageDimsMM, type MarginRatio } from './grid.ts';
-import { GRID_PRESETS, MEASURE_KEYS, applyGridPreset, type GridPreset } from './gridpresets.ts';
-import { PAGE_SIZE_IDS, UNITS, toConfig, type GridDoc, type MeasureKey } from './reticulasdoc.ts';
+import { MAX_BLEED_MM, MAX_TRACKS, computeGrid, type MarginRatio } from './grid.ts';
+import { GRID_PRESETS, type GridPreset } from './gridpresets.ts';
+import {
+  PAGE_SIZE_IDS, UNITS, isPresetActive, pageChanged, setMeasure, toConfig, toggleRatio,
+  type GridDoc, type MeasureKey,
+} from './reticulasdoc.ts';
 import { buildLayers, type LayerId } from './svg.ts';
-import { DEFAULT_CONFIG, fromMM, orientationApplies, toMM, type GridConfig } from './types.ts';
+import { DEFAULT_CONFIG, fromMM, orientationApplies, toMM } from './types.ts';
 import {
   button,
   colorRow,
@@ -17,9 +20,12 @@ import {
   type Choice,
 } from './ui/controls.ts';
 import { el } from './ui/dom.ts';
+import { iconEl, type IconName } from './ui/icons.ts';
 
-// Panel de las retículas. PANES lo describe y buildControls() lo construye con el
-// kit. El estado (GridDoc) está en mm; acá se convierte a la unidad de trabajo al
+// Ajustes de las retículas, en el orden en que se arma una. STEPS los describe y
+// buildControls() los construye con el kit: con lugar, a los dos lados del lienzo
+// (izquierda, el documento; derecha, la retícula) y con las capas sobre él; sin
+// lugar, en un solo panel con una pestaña por paso. El estado (GridDoc) está en mm; acá se convierte a la unidad de trabajo al
 // mostrar y de vuelta al leer lo tipeado.
 
 type When = (doc: GridDoc) => boolean;
@@ -35,9 +41,13 @@ interface NumberDef {
   kind: 'measure' | 'integer' | 'pt';
   get: (doc: GridDoc) => number;
   set: (doc: GridDoc, v: number) => void;
+  /** Es una medida de la página: de ella dependen otros campos. */
+  changesPage?: boolean;
 }
 
 type ChoiceKey = 'unit' | 'pageSize' | 'orientation' | 'side' | 'gridType';
+
+type Text = string | ((doc: GridDoc) => string);
 
 type Field = { showWhen?: When; disableWhen?: When } & (
   | { kind: 'numbers'; items: NumberDef[] } // van lado a lado
@@ -46,20 +56,34 @@ type Field = { showWhen?: When; disableWhen?: When } & (
   | {
       kind: 'layer';
       label: string;
-      toggle?: { key: KeysOf<boolean>; showWhen?: When };
+      key: KeysOf<boolean>;
+      /** Por qué no se puede prender o apagar ahora; `null` si se puede. */
+      locked?: (doc: GridDoc) => string | null;
       color?: { key: 'moduleColor' | 'lineColor' | 'marginColor'; opacityKey: KeysOf<number> };
     }
-  | { kind: 'hint'; text: string | ((doc: GridDoc) => string) }
+  | { kind: 'hint'; text: Text }
   | { kind: 'presets' | 'ratios' }
+  | { kind: 'row'; fields: Field[] } // lado a lado, el primero más ancho
 );
 
 interface GroupDef {
   title: string;
+  /** Número de paso, junto al título. */
+  step?: number;
+  /** Con lugar, va sobre el lienzo en vez de en el panel. */
+  onCanvas?: boolean;
   fields: Field[];
-  disableWhen?: When;
 }
 
-type PaneId = 'grilla' | 'pagina' | 'capas';
+type StepId = 'pagina' | 'margenes' | 'reticula' | 'salida';
+
+interface StepDef {
+  id: StepId;
+  label: string;
+  icon: IconName;
+  side: 'left' | 'right';
+  groups: GroupDef[];
+}
 
 /** Mínimo de una medida que no puede ser cero (página, celda). */
 const MIN_SIZE = 0.01;
@@ -67,7 +91,8 @@ const MIN_SIZE = 0.01;
 const same = <T extends string>(values: readonly T[]): Choice<T>[] => values.map((v) => ({ value: v, label: v }));
 
 const measure = (key: MeasureKey, label: string, min = 0): NumberDef => ({
-  field: key, label, min, kind: 'measure', get: (d) => d.mm[key], set: (d, v) => (d.mm[key] = v),
+  field: key, label, min, kind: 'measure', get: (d) => d.mm[key], set: (d, v) => setMeasure(d, key, v),
+  changesPage: key === 'customW' || key === 'customH',
 });
 const count = (key: 'columns' | 'rows', label: string): NumberDef => ({
   field: key, label, min: 1, max: MAX_TRACKS, kind: 'integer', get: (d) => d[key], set: (d, v) => (d[key] = v),
@@ -97,24 +122,127 @@ function layersText(doc: GridDoc): string {
     : 'No hay ninguna capa encendida: el archivo saldría vacío.';
 }
 
-const PANES: { id: PaneId; label: string; icon: 'toolReticulas' | 'file' | 'stack'; groups: GroupDef[] }[] = [
+const STEPS: StepDef[] = [
   {
-    id: 'grilla',
-    label: 'Grilla',
-    icon: 'toolReticulas',
+    id: 'pagina',
+    label: 'Página',
+    icon: 'file',
+    side: 'left',
     groups: [
-      { title: 'Plantillas', fields: [{ kind: 'presets' }] },
+      { title: 'Empezá con una plantilla', fields: [{ kind: 'presets' }] },
       {
-        title: 'Grilla',
+        title: 'Página',
+        step: 1,
+        fields: [
+          {
+            kind: 'row',
+            fields: [
+              { kind: 'select', key: 'pageSize', label: 'Tamaño', options: same(PAGE_SIZE_IDS) },
+              { kind: 'select', key: 'unit', label: 'Unidad', options: same(UNITS) },
+            ],
+          },
+          {
+            kind: 'numbers',
+            showWhen: isCustom,
+            items: [measure('customW', 'Ancho', MIN_SIZE), measure('customH', 'Alto', MIN_SIZE)],
+          },
+          {
+            kind: 'segmented',
+            key: 'orientation',
+            label: 'Orientación',
+            disableWhen: (d) => !orientationApplies(d.pageSize),
+            options: [
+              { value: 'vertical', label: 'Vertical', icon: 'portrait' },
+              { value: 'horizontal', label: 'Horizontal', icon: 'landscape' },
+            ],
+          },
+          {
+            kind: 'hint',
+            showWhen: (d) => !orientationApplies(d.pageSize),
+            text: 'La orientación ya la da el ancho por el alto de este tamaño.',
+          },
+          {
+            kind: 'hint',
+            showWhen: isScreenSize,
+            text: 'Es un formato de pantalla: para que el PNG salga con esos píxeles exactos, elegí px como unidad.',
+          },
+          {
+            kind: 'toggle',
+            label: 'Doble página',
+            get: (d) => d.spread,
+            set: (d, v) => (d.spread = v),
+          },
+          {
+            kind: 'hint',
+            showWhen: (d) => d.spread,
+            text: 'Izquierda y derecha enfrentadas, con los márgenes espejados. SVG y PNG salen con las dos juntas; el PDF, con una por archivo.',
+          },
+          {
+            kind: 'segmented',
+            key: 'side',
+            label: 'Lado de página',
+            showWhen: (d) => !d.spread,
+            options: [
+              { value: 'izquierda', label: 'Izquierda', title: 'Página izquierda: el lomo queda a la derecha' },
+              { value: 'derecha', label: 'Derecha', title: 'Página derecha: el lomo queda a la izquierda' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'margenes',
+    label: 'Márgenes',
+    icon: 'fit',
+    side: 'left',
+    groups: [
+      {
+        title: 'Márgenes',
+        step: 2,
+        fields: [
+          {
+            kind: 'toggle',
+            label: 'Usar márgenes',
+            showWhen: isSquare,
+            get: (d) => d.gridUseMargins,
+            set: (d, v) => (d.gridUseMargins = v),
+          },
+          { kind: 'hint', showWhen: noMargins, text: 'Sin márgenes, la cuadrícula ocupa toda la hoja.' },
+          { kind: 'ratios', disableWhen: noMargins },
+          { kind: 'numbers', disableWhen: noMargins, items: [measure('marginTop', 'Superior'), measure('marginBottom', 'Inferior')] },
+          { kind: 'numbers', disableWhen: noMargins, items: [measure('marginInner', 'Interno (lomo)'), measure('marginOuter', 'Externo')] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'reticula',
+    label: 'Retícula',
+    icon: 'toolReticulas',
+    side: 'right',
+    groups: [
+      {
+        title: 'Retícula',
+        step: 3,
         fields: [
           {
             kind: 'segmented',
             key: 'gridType',
             label: 'Tipo',
             options: [
-              { value: 'modular', label: 'Modular', title: 'Columnas y filas con medianil' },
+              { value: 'modular', label: 'Grilla', title: 'Columnas y filas con medianil' },
               { value: 'cuadricula', label: 'Cuadrícula', title: 'Celdas de tamaño fijo, sin separación' },
             ],
+          },
+          {
+            kind: 'hint',
+            text: (d) =>
+              isModular(d)
+                ? 'Columnas y filas que se reparten el espacio entre los márgenes.'
+                : d.gridUseMargins
+                  ? 'Celdas de tamaño fijo, pegadas entre sí, adentro de los márgenes.'
+                  : 'Celdas de tamaño fijo, pegadas entre sí, en toda la hoja. Para dejar aire alrededor, activá los márgenes en el paso 2.',
           },
           { kind: 'numbers', showWhen: isModular, items: [count('columns', 'Columnas'), count('rows', 'Filas')] },
           {
@@ -130,32 +258,22 @@ const PANES: { id: PaneId; label: string; icon: 'toolReticulas' | 'file' | 'stac
               measure('cellHeight', 'Alto de celda', MIN_SIZE),
             ],
           },
-          {
-            kind: 'toggle',
-            label: 'Usar márgenes',
-            showWhen: isSquare,
-            get: (d) => d.gridUseMargins,
-            set: (d, v) => (d.gridUseMargins = v),
-          },
-        ],
-      },
-      {
-        title: 'Márgenes',
-        disableWhen: noMargins,
-        fields: [
-          { kind: 'numbers', items: [measure('marginTop', 'Superior'), measure('marginBottom', 'Inferior')] },
-          { kind: 'numbers', items: [measure('marginInner', 'Interno'), measure('marginOuter', 'Externo')] },
-          { kind: 'ratios' },
         ],
       },
       {
         title: 'Línea base',
+        step: 4,
         fields: [
           {
             kind: 'toggle',
             label: 'Mostrar línea base',
             get: (d) => d.baseline.enabled,
             set: (d, v) => (d.baseline.enabled = v),
+          },
+          {
+            kind: 'hint',
+            showWhen: (d) => !d.baseline.enabled,
+            text: 'Renglones para alinear el texto de todas las columnas.',
           },
           {
             kind: 'numbers',
@@ -181,67 +299,14 @@ const PANES: { id: PaneId; label: string; icon: 'toolReticulas' | 'file' | 'stac
     ],
   },
   {
-    id: 'pagina',
-    label: 'Página',
-    icon: 'file',
+    id: 'salida',
+    label: 'Salida',
+    icon: 'download',
+    side: 'right',
     groups: [
       {
-        title: 'Documento',
-        fields: [
-          { kind: 'segmented', key: 'unit', label: 'Unidad', options: same(UNITS) },
-          { kind: 'select', key: 'pageSize', label: 'Tamaño', options: same(PAGE_SIZE_IDS) },
-          {
-            kind: 'hint',
-            showWhen: isScreenSize,
-            text: 'Es un formato de pantalla: para que el PNG salga con esos píxeles exactos, elegí px como unidad.',
-          },
-          {
-            kind: 'numbers',
-            showWhen: isCustom,
-            items: [measure('customW', 'Ancho', MIN_SIZE), measure('customH', 'Alto', MIN_SIZE)],
-          },
-          {
-            kind: 'segmented',
-            key: 'orientation',
-            label: 'Orientación',
-            disableWhen: (d) => !orientationApplies(d.pageSize),
-            options: [
-              { value: 'vertical', label: 'Vertical', icon: 'portrait' },
-              { value: 'horizontal', label: 'Horizontal', icon: 'landscape' },
-            ],
-          },
-          {
-            kind: 'hint',
-            showWhen: (d) => !orientationApplies(d.pageSize),
-            text: 'La orientación ya la da el ancho por el alto de este tamaño.',
-          },
-        ],
-      },
-      {
-        title: 'Páginas',
-        fields: [
-          {
-            kind: 'toggle',
-            label: 'Doble página',
-            hint: 'Izquierda y derecha enfrentadas, con los márgenes espejados. SVG y PNG salen con las dos juntas; el PDF, con una por archivo.',
-            get: (d) => d.spread,
-            set: (d, v) => (d.spread = v),
-          },
-          {
-            kind: 'segmented',
-            key: 'side',
-            label: 'Lado de página',
-            showWhen: (d) => !d.spread,
-            options: [
-              { value: 'izquierda', label: 'Izquierda', title: 'Página izquierda: el lomo queda a la derecha' },
-              { value: 'derecha', label: 'Derecha', title: 'Página derecha: el lomo queda a la izquierda' },
-            ],
-            hint: 'Define de qué lado va el margen interno (el lomo).',
-          },
-        ],
-      },
-      {
         title: 'Imprenta',
+        step: 5,
         fields: [
           {
             kind: 'numbers',
@@ -259,36 +324,31 @@ const PANES: { id: PaneId; label: string; icon: 'toolReticulas' | 'file' | 'stac
           },
         ],
       },
-    ],
-  },
-  {
-    id: 'capas',
-    label: 'Capas',
-    icon: 'stack',
-    groups: [
       {
         title: 'Capas',
+        onCanvas: true,
         fields: [
-          { kind: 'layer', label: 'Fondo de hoja', toggle: { key: 'pageFill' } },
+          { kind: 'layer', label: 'Hoja', key: 'pageFill' },
           {
             kind: 'layer',
             label: 'Módulos',
             showWhen: isModular,
-            toggle: { key: 'showModules' },
+            key: 'showModules',
             color: { key: 'moduleColor', opacityKey: 'moduleOpacity' },
           },
           {
             kind: 'layer',
             label: 'Líneas',
-            // en una cuadrícula las líneas son la retícula: no se apagan
-            toggle: { key: 'showLines', showWhen: isModular },
+            key: 'showLines',
+            locked: (d) => (isSquare(d) ? 'En una cuadrícula las líneas son la retícula: no se apagan' : null),
             color: { key: 'lineColor', opacityKey: 'lineOpacity' },
           },
           {
             kind: 'layer',
             label: 'Márgenes',
             disableWhen: noMargins,
-            toggle: { key: 'showMargin' },
+            key: 'showMargin',
+            locked: (d) => (noMargins(d) ? 'Esta cuadrícula no usa márgenes' : null),
             color: { key: 'marginColor', opacityKey: 'marginOpacity' },
           },
           { kind: 'hint', text: layersText },
@@ -310,17 +370,6 @@ function presetThumb(preset: GridPreset): string {
   return (
     `<svg viewBox="0 0 ${n(g.pageW)} ${n(g.pageH)}" aria-hidden="true">` +
     `<rect class="rt-thumb-page" width="${n(g.pageW)}" height="${n(g.pageH)}"/>${modules}</svg>`
-  );
-}
-
-const close = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
-
-/** Si la retícula es la que daría aplicar la plantilla de nuevo. */
-function isPresetActive(cfg: GridConfig, preset: GridPreset): boolean {
-  const next = applyGridPreset(cfg, preset);
-  const measures: readonly string[] = MEASURE_KEYS;
-  return (Object.keys(preset.config) as (keyof GridConfig)[]).every((key) =>
-    measures.includes(key) ? close(next[key] as number, cfg[key] as number) : next[key] === cfg[key],
   );
 }
 
@@ -346,20 +395,30 @@ export interface GridControls {
   sync: () => void;
   /** Después de cada cambio: errores junto a su campo y lo que depende del resultado. */
   refresh: (errors: FieldErrors) => void;
+  /** true: todo en el panel derecho, con pestañas. false: a los dos lados. */
+  setFolded: (folded: boolean) => void;
   destroy: () => void;
 }
 
-export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOptions): GridControls {
+/** Dónde va cada parte. `canvasBar` es la barra sobre el lienzo. */
+export interface ControlsMounts {
+  left: HTMLElement;
+  right: HTMLElement;
+  canvasBar: HTMLElement;
+}
+
+export function buildControls(mounts: ControlsMounts, doc: GridDoc, o: ControlsOptions): GridControls {
   // `syncers` pisa los valores de los campos: no corre mientras se tipea un número
   // (reescribirlo movería el cursor). `watchers` corre siempre.
   const syncers: Array<() => void> = [];
   const watchers: Array<(errors: FieldErrors) => void> = [];
   const disposers: Array<() => void> = [];
 
-  const sync = (): void => syncers.forEach((s) => s());
+  /** `except`: el campo que se está tipeando. */
+  const sync = (except?: () => void): void => syncers.forEach((s) => s !== except && s());
   /** Cambio que puede mostrar, ocultar o convertir otros campos. */
-  const changed = (): void => {
-    sync();
+  const changed = (except?: () => void): void => {
+    sync(except);
     o.onChange();
   };
 
@@ -377,16 +436,22 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
       stack: true,
       onChange: (v) => {
         d.set(doc, isMeasure ? toMM(v, doc.unit) : v);
-        o.onChange();
+        if (d.changesPage) {
+          pageChanged(doc);
+          changed(syncRow);
+        } else {
+          o.onChange();
+        }
       },
     });
-    syncers.push(() => {
+    const syncRow = (): void => {
       if (isMeasure) {
         row.setUnit(doc.unit);
         row.setStep(doc.unit === 'cm' || doc.unit === 'in' ? 0.1 : 1);
       }
       row.setValue(shown());
-    });
+    };
+    syncers.push(syncRow);
     watchers.push((errors) => row.setError(errors[d.field] ?? null));
     return row;
   }
@@ -405,9 +470,10 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
     return row;
   }
 
+  /** Color a la izquierda y un botón con el nombre que la muestra o la oculta. */
   function buildLayer(f: Extract<Field, { kind: 'layer' }>): HTMLElement {
     const row = el('div', 'rt-layer');
-    const { toggle, color } = f;
+    const { color, locked } = f;
     if (color) {
       const c = colorRow({
         label: f.label,
@@ -423,13 +489,25 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
       disposers.push(c.destroy);
       row.append(c);
     }
-    if (toggle) {
-      // con color, el nombre ya lo muestra esa fila: acá queda para lectores
-      const t = buildToggle(color ? `Mostrar ${f.label.toLowerCase()}` : f.label, (d) => d[toggle.key], (d, v) => (d[toggle.key] = v));
-      const { showWhen } = toggle;
-      if (showWhen) syncers.push(() => (t.hidden = !showWhen(doc)));
-      row.append(t);
-    }
+    const b = button({
+      label: f.label,
+      variant: 'ghost',
+      size: 'sm',
+      onClick: () => {
+        doc[f.key] = !doc[f.key];
+        changed();
+      },
+    });
+    b.classList.add('rt-layer-btn');
+    b.append(iconEl('eye', 16), iconEl('eyeOff', 16));
+    syncers.push(() => {
+      const why = locked?.(doc) ?? null;
+      const on = isSquare(doc) && f.key === 'showLines' ? true : doc[f.key];
+      b.disabled = why !== null;
+      b.title = why ?? `${on ? 'Ocultar' : 'Mostrar'} ${f.label.toLowerCase()}`;
+      b.setAttribute('aria-pressed', String(on));
+    });
+    row.append(b);
     return row;
   }
 
@@ -444,7 +522,7 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
       b.append(thumb, el('span', 'rt-preset-name', preset.name));
       b.addEventListener('click', () => o.onPreset(preset));
       watchers.push(() => {
-        const active = isPresetActive(toConfig(doc), preset);
+        const active = isPresetActive(doc, preset);
         b.classList.toggle('is-active', active);
         b.setAttribute('aria-pressed', String(active));
       });
@@ -459,22 +537,19 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
     box.setAttribute('aria-label', 'Márgenes clásicos');
     const row = el('div', 'ui-btn-row');
     for (const r of RATIOS) {
-      const margins = (): Pick<GridDoc['mm'], 'marginTop' | 'marginBottom' | 'marginInner' | 'marginOuter'> => {
-        const m = marginsFromRatio(pageDimsMM(toConfig(doc)), r.id);
-        return { marginTop: m.top, marginBottom: m.bottom, marginInner: m.inner, marginOuter: m.outer };
-      };
       const b = button({
         label: r.label,
         title: r.title,
         size: 'sm',
         onClick: () => {
-          Object.assign(doc.mm, margins());
+          toggleRatio(doc, r.id);
           changed();
         },
       });
       watchers.push(() => {
-        const active = Object.entries(margins()).every(([key, v]) => close(doc.mm[key as MeasureKey], v));
+        const active = doc.ratio === r.id;
         b.setAttribute('aria-pressed', String(active));
+        b.title = active ? `${r.title}. Tocalo de nuevo para volver a tus márgenes` : r.title;
       });
       row.append(b);
     }
@@ -486,6 +561,11 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
     switch (f.kind) {
       case 'numbers':
         return columns(...f.items.map(buildNumber));
+      case 'row': {
+        const row = el('div', 'rt-row');
+        row.append(...f.fields.map(build));
+        return row;
+      }
       case 'toggle':
         return buildToggle(f.label, f.get, f.set, f.hint);
       case 'layer':
@@ -511,6 +591,7 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
           onChange: (v) => {
             // las opciones de cada campo son exactamente los valores de su tipo
             doc[f.key] = v as never;
+            if (f.key === 'pageSize' || f.key === 'orientation') pageChanged(doc);
             changed();
           },
         });
@@ -529,43 +610,66 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
       const row = build(f);
       const { showWhen, disableWhen } = f;
       if (showWhen) syncers.push(() => (row.hidden = !showWhen(doc)));
-      if (disableWhen && f.kind === 'layer') {
+      // los segmentados y selects se desactivan solos (ver build)
+      if (disableWhen && f.kind !== 'segmented' && f.kind !== 'select' && f.kind !== 'layer') {
         syncers.push(() => {
-          row.classList.toggle('is-disabled', disableWhen(doc));
+          row.classList.toggle('rt-off', disableWhen(doc));
           row.inert = disableWhen(doc);
         });
       }
       return row;
     });
     const section = group(g.title, rows);
-    const { disableWhen } = g;
-    if (disableWhen) syncers.push(() => section.setDisabled(disableWhen(doc)));
+    if (g.step) {
+      section.classList.add('rt-numbered');
+      section.querySelector('.ui-group-title')!.prepend(el('span', 'rt-num', String(g.step)));
+    }
     return section;
   }
 
   const fieldsOf = (groups: GroupDef[]): string[] =>
     groups.flatMap((g) => g.fields.flatMap((f) => (f.kind === 'numbers' ? f.items.map((i) => i.field) : [])));
 
-  const panel = tabs<PaneId>({
-    label: 'Ajustes de la retícula',
-    tabs: PANES.map(({ id, label, icon, groups }) => {
-      const content = el('div');
-      content.append(...groups.map(buildGroup));
-      return { id, label, icon, content };
-    }),
+  // Cada grupo se construye una vez y se muda de lugar; así no pierde su estado.
+  const steps = STEPS.map((def) => {
+    const box = el('div', 'rt-step');
+    const slot = el('div'); // su lugar adentro de la pestaña
+    const groups = def.groups.map((g) => ({ el: buildGroup(g), onCanvas: !!g.onCanvas }));
+    return { def, box, slot, groups };
+  });
+  const panel = tabs<StepId>({
+    label: 'Pasos para armar la retícula',
+    tabs: steps.map(({ def, slot }) => ({ id: def.id, label: def.label, icon: def.icon, content: slot })),
   });
   // punto rojo en la pestaña que tiene un campo con error
   const tabButtons = panel.querySelectorAll('[role="tab"]');
-  PANES.forEach((p, i) => {
-    const own = fieldsOf(p.groups);
+  steps.forEach(({ def }, i) => {
+    const own = fieldsOf(def.groups);
     watchers.push((errors) => tabButtons[i].classList.toggle('rt-has-error', own.some((k) => k in errors)));
   });
-  root.replaceChildren(panel);
+
+  function setFolded(folded: boolean): void {
+    for (const { box, slot, groups } of steps) {
+      box.replaceChildren(...groups.filter((g) => folded || !g.onCanvas).map((g) => g.el));
+      if (folded) slot.replaceChildren(box);
+    }
+    const onCanvas = steps.flatMap((s) => s.groups.filter((g) => g.onCanvas).map((g) => g.el));
+    const side = (id: StepDef['side']): HTMLElement[] => steps.filter((s) => s.def.side === id).map((s) => s.box);
+    mounts.canvasBar.hidden = folded;
+    if (folded) {
+      mounts.right.replaceChildren(panel);
+    } else {
+      mounts.canvasBar.replaceChildren(...onCanvas);
+      mounts.left.replaceChildren(...side('left'));
+      mounts.right.replaceChildren(...side('right'));
+    }
+  }
   sync();
 
   return {
-    sync,
+    sync: () => sync(),
     refresh: (errors) => watchers.forEach((w) => w(errors)),
+    setFolded,
     destroy: () => disposers.forEach((d) => d()),
   };
 }

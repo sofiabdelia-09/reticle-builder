@@ -340,3 +340,20 @@
     transform: rotate(360deg);
   }
 }
+
+/* ---------- dos paneles (opción leftPanel de mountShell) ---------- */
+/* La clase la pone shell.ts sólo cuando hay lugar; si no, queda como siempre. */
+.sh-root--duo .sh-body {
+  grid-template-columns: 300px minmax(0, 1fr) 328px;
+}
+
+.sh-panel--left {
+  border-left: none;
+  border-right: 1px solid var(--border);
+}
+
+@media (max-width: 1280px) {
+  .sh-root--duo .sh-body {
+    grid-template-columns: 284px minmax(0, 1fr) 296px;
+  }
+}

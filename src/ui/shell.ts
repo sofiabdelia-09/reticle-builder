@@ -23,10 +23,25 @@ export interface ShellOptions {
   actions?: ShellAction[];
   /** 'split' (por defecto): lienzo + panel. 'full': sólo el stage, a lo ancho. */
   layout?: 'split' | 'full';
+  /** Suma un segundo panel a la izquierda del lienzo; el texto lo nombra para
+   *  lectores de pantalla. Ver `Shell.left`. */
+  leftPanel?: string;
   /** La zona de trabajo cambió de tamaño (ventana, giro del celular o panel
    *  abierto). Usalo para reencuadrar en vez de escuchar `resize`. */
   onStageResize?: () => void;
 }
+
+export interface LeftPanel {
+  /** Su contenido, igual que `Shell.panel`. */
+  panel: HTMLElement;
+  /** Sin lugar para tres columnas el panel izquierdo se oculta (`true`): la
+   *  herramienta tiene que pasar lo suyo al derecho, que en el celular es la hoja.
+   *  Avisa enseguida y en cada cambio. */
+  onFold: (cb: (folded: boolean) => void) => void;
+}
+
+/** Ancho desde el que entran los dos paneles y un lienzo cómodo. */
+const DUO_QUERY = '(min-width: 1100px)';
 
 export interface Shell {
   root: HTMLElement;
@@ -36,6 +51,8 @@ export interface Shell {
   stage: HTMLElement;
   /** Contenido del panel de ajustes: agregá acá los `group()`. */
   panel: HTMLElement;
+  /** Panel izquierdo; sólo con la opción `leftPanel`. */
+  left: LeftPanel | null;
   /** Botón de una acción de la barra, para habilitarlo, ocultarlo o cambiarle
    *  el texto con `setLabel()`. */
   action: (id: string) => Button;
@@ -90,6 +107,7 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   aside.append(grip, panel);
   body.append(stage);
   if (!full) body.append(aside);
+  const duo = opts.leftPanel && !full ? mountLeftPanel(root, body, opts.leftPanel) : null;
   root.append(bar, body);
 
   // ---- hoja inferior (celular) ----
@@ -147,6 +165,7 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
     title,
     stage,
     panel,
+    left: duo && { panel: duo.panel, onFold: duo.onFold },
     action(id) {
       const b = actions.get(id);
       if (!b) throw new Error(`[shell] no existe la acción "${id}"`);
@@ -154,8 +173,35 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
     },
     setSheetOpen,
     destroy() {
+      duo?.destroy();
       observer?.disconnect();
       clearTimeout(resizeTimer);
     },
+  };
+}
+
+function mountLeftPanel(root: HTMLElement, body: HTMLElement, label: string): LeftPanel & { destroy: () => void } {
+  const aside = el('aside', 'sh-panel sh-panel--left');
+  aside.setAttribute('aria-label', label);
+  const panel = el('div', 'sh-panel-scroll');
+  aside.append(panel);
+  body.prepend(aside);
+
+  const query = window.matchMedia(DUO_QUERY);
+  let listener: ((folded: boolean) => void) | null = null;
+  const sync = (): void => {
+    root.classList.toggle('sh-root--duo', query.matches);
+    aside.hidden = !query.matches;
+    listener?.(!query.matches);
+  };
+  query.addEventListener('change', sync);
+  sync();
+  return {
+    panel,
+    onFold(cb) {
+      listener = cb;
+      cb(!query.matches);
+    },
+    destroy: () => query.removeEventListener('change', sync),
   };
 }

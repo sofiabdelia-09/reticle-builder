@@ -4,7 +4,8 @@ import * as G from '../src/grid.ts';
 import { GRID_PRESETS, applyGridPreset } from '../src/gridpresets.ts';
 import { buildPDF } from '../src/gridpdf.ts';
 import {
-  cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, parseDoc, parseJSON, serializeDoc, toConfig,
+  applyPreset, cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, isPresetActive, pageChanged, parseDoc, parseJSON, serializeDoc, setMeasure,
+  toConfig, toggleRatio, type GridDoc,
 } from '../src/reticulasdoc.ts';
 import { buildExportSVG, buildPreview, rulerStep, sheetFrame, spotAt } from '../src/reticulaspages.ts';
 import { buildSVG } from '../src/svg.ts';
@@ -339,7 +340,7 @@ test('guardado: cada campo roto vuelve a su valor inicial sin arrastrar a los de
   })!;
   const want = defaultDoc();
   want.marginColor = '#abcdef';
-  want.mm.marginInner = 33;
+  setMeasure(want, 'marginInner', 33);
   want.baseline = { enabled: true, stepPt: want.baseline.stepPt, offsetMM: 4 };
   assert.deepEqual(doc, want);
   for (const bad of [null, 3, 'x', []]) assert.equal(parseDoc(bad), null);
@@ -348,6 +349,163 @@ test('guardado: cada campo roto vuelve a su valor inicial sin arrastrar a los de
     if (d) assert.deepEqual(d, defaultDoc());
   }
   assert.equal(parseJSON('{roto'), null);
+});
+
+const marginsOf = ({ mm }: GridDoc) => [mm.marginTop, mm.marginBottom, mm.marginInner, mm.marginOuter];
+
+test('márgenes clásicos: tocar el elegido lo desactiva y vuelven los de antes', () => {
+  const doc = defaultDoc();
+  setMeasure(doc, 'marginTop', 33.3);
+  const own = marginsOf(doc);
+  toggleRatio(doc, 'aurea');
+  assert.equal(doc.ratio, 'aurea');
+  near(doc.mm.marginInner, 210 * 0.381966 ** 2, 1e-3);
+  toggleRatio(doc, 'van-de-graaf'); // de uno a otro, sin perder los propios
+  near(doc.mm.marginTop, 33);
+  toggleRatio(doc, 'van-de-graaf');
+  assert.equal(doc.ratio, null);
+  assert.deepEqual(marginsOf(doc), own);
+});
+
+test('márgenes clásicos: siguen a la página y se sueltan al tocar un margen', () => {
+  const doc = defaultDoc();
+  toggleRatio(doc, 'van-de-graaf');
+  doc.pageSize = 'A6';
+  pageChanged(doc);
+  near(doc.mm.marginInner, 105 / 9);
+  doc.orientation = 'horizontal';
+  pageChanged(doc);
+  near(doc.mm.marginInner, 148 / 9);
+  setMeasure(doc, 'gutterColumn', 2);
+  assert.equal(doc.ratio, 'van-de-graaf');
+  setMeasure(doc, 'marginOuter', 10);
+  assert.equal(doc.ratio, null);
+  near(doc.mm.marginInner, 148 / 9); // los otros tres quedan como estaban
+});
+
+test('márgenes clásicos: sobreviven a recargar y al link, y lo viejo se lee', () => {
+  const doc = defaultDoc();
+  doc.pageSize = 'A5';
+  pageChanged(doc);
+  const own = marginsOf(doc);
+  toggleRatio(doc, 'aurea');
+  for (const back of [parseJSON(serializeDoc(doc))!, decodeDoc(encodeDoc(doc))!]) {
+    assert.deepEqual(back, doc);
+    toggleRatio(back, 'aurea');
+    marginsOf(back).forEach((v, i) => near(v, own[i]));
+  }
+  // guardado antes de que existiera `ratio`: se reconoce por los márgenes, y al
+  // desactivarlo quedan los iniciales, adaptados a la página (A5)
+  const { ratio: _r, base: _b, ...old } = doc;
+  const read = parseDoc({ v: 2, ...old })!;
+  assert.equal(read.ratio, 'aurea');
+  toggleRatio(read, 'aurea');
+  marginsOf(read).forEach((v, i) => near(v, [14, 14, 14, 10.5][i]));
+  assert.equal(parseDoc({ v: 2, ratio: 'inventado' })!.ratio, null);
+  assert.equal(parseDoc({ v: 2 })!.ratio, null);
+});
+
+type Page = Pick<GridDoc, 'pageSize'> & Partial<GridDoc> & { custom?: [number, number] };
+function setPage(doc: GridDoc, { custom, ...page }: Page): GridDoc {
+  Object.assign(doc, page);
+  if (custom) Object.assign(doc.mm, { customW: custom[0], customH: custom[1] });
+  pageChanged(doc);
+  return doc;
+}
+const docWith = (id: string): GridDoc => applyPreset(defaultDoc(), GRID_PRESETS.find((p) => p.id === id)!);
+
+test('plantilla y después otra página: la retícula acompaña, válida y proporcionada', () => {
+  const pages: Page[] = [
+    ...(Object.keys(PAGE_SIZES_MM) as PageSizeId[]).flatMap((pageSize): Page[] => [
+      { pageSize, orientation: 'vertical' }, { pageSize, orientation: 'horizontal' },
+    ]),
+    { pageSize: 'Personalizada', custom: [150, 150] },
+    { pageSize: 'Personalizada', custom: [600, 100] },
+    { pageSize: 'Personalizada', custom: [20, 45] },
+  ];
+  for (const preset of GRID_PRESETS) {
+    for (const unit of ['mm', 'px', 'in'] as Unit[]) {
+      for (const page of pages) {
+        const doc = docWith(preset.id);
+        doc.unit = unit;
+        setPage(doc, page);
+        const c = toConfig(doc);
+        const at = `${preset.id} en ${JSON.stringify(page)} ${unit}`;
+        assert.deepEqual(G.validateGrid(c).errors, [], at);
+        const g = G.computeGrid(c);
+        // la caja nunca queda en menos de poco más de la mitad de la página
+        assert.ok(g.margin.w / g.pageW > 0.56 && g.margin.h / g.pageH > 0.56, at);
+        // y los medianiles no se la comen
+        assert.ok((doc.columns * g.modules[0].w) / g.margin.w > 0.56, at);
+        assert.ok((doc.rows * g.modules[0].h) / g.margin.h > 0.56, at);
+      }
+    }
+  }
+});
+
+test('plantilla de A4 a A6: la misma retícula a la mitad, con medidas redondas', () => {
+  const doc = setPage(docWith('manuscrito'), { pageSize: 'A6' });
+  assert.deepEqual(marginsOf(doc), [15, 20, 12.5, 17.5]);
+  const mod = setPage(docWith('modular-6x8'), { pageSize: 'A6' });
+  near(mod.mm.gutterColumn, 2);
+  near(mod.mm.gutterRow, 2);
+  // la plantilla de A2 llevada a A6 (antes no entraba) conserva sus proporciones
+  const poster = docWith('afiche');
+  const share = (d: GridDoc) => G.describeGrid(toConfig(d)).areaW / G.pageDimsMM(toConfig(d)).w;
+  const before = share(poster);
+  assert.equal(new Set(marginsOf(setPage(poster, { pageSize: 'A6' }))).size, 1); // iguales antes y después
+  near(share(poster), before, 0.01);
+});
+
+test('cambio de página: girar no toca las medidas y volver devuelve las exactas', () => {
+  for (const { id } of GRID_PRESETS.filter((p) => p.id !== 'web-12')) {
+    const doc = docWith(id);
+    const { pageSize } = doc;
+    const start = { ...doc.mm };
+    setPage(doc, { pageSize, orientation: 'horizontal' });
+    assert.deepEqual(doc.mm, start, id);
+    for (const p of ['A6', 'Tarjeta 90×50 mm', '1080×1920 px', 'A0'] as PageSizeId[]) setPage(doc, { pageSize: p });
+    // tipear 150 pasa por 1 y por 15
+    for (const w of [1, 15, 150]) setPage(doc, { pageSize: 'Personalizada', custom: [w, 200] });
+    const direct = setPage(docWith(id), { pageSize: 'Personalizada', custom: [150, 200] });
+    for (const key of ['marginTop', 'marginInner', 'gutterColumn'] as const) near(doc.mm[key], direct.mm[key]);
+    setPage(doc, { pageSize, orientation: 'vertical' });
+    assert.deepEqual({ ...doc.mm, customW: start.customW, customH: start.customH }, start, id);
+  }
+});
+
+test('cambio de página: da igual elegir primero el tamaño o la plantilla', () => {
+  for (const preset of GRID_PRESETS.filter((p) => !p.config.pageSize)) {
+    for (const pageSize of ['A6', 'A3', '1080×1350 px', 'Tarjeta 90×50 mm'] as PageSizeId[]) {
+      const after = setPage(docWith(preset.id), { pageSize });
+      const first = applyPreset(setPage(defaultDoc(), { pageSize }), preset);
+      assert.deepEqual(first, after, `${preset.id} ${pageSize}`);
+      assert.ok(isPresetActive(after, preset));
+      after.unit = 'in'; // cambiar de unidad no la mueve ni la desmarca
+      assert.ok(isPresetActive(after, preset));
+      setMeasure(after, 'marginTop', after.mm.marginTop + 1);
+      assert.ok(!isPresetActive(after, preset));
+      for (const back of [parseJSON(serializeDoc(first))!, decodeDoc(encodeDoc(first))!]) assert.ok(isPresetActive(back, preset));
+    }
+  }
+});
+
+test('cambio de página: lo tipeado a mano es el nuevo punto de partida', () => {
+  const doc = setPage(defaultDoc(), { pageSize: 'A5' });
+  setMeasure(doc, 'marginTop', 12);
+  setPage(doc, { pageSize: 'A3' });
+  near(doc.mm.marginTop, 24);
+  setPage(doc, { pageSize: 'A5' });
+  near(doc.mm.marginTop, 12);
+  // un medianil tocado con un margen clásico puesto no pisa los márgenes propios
+  toggleRatio(doc, 'aurea');
+  setMeasure(doc, 'gutterRow', 7);
+  toggleRatio(doc, 'aurea');
+  assert.deepEqual([doc.mm.marginTop, doc.mm.gutterRow], [12, 7]);
+  // celda, interlineado y sangrado son medidas propias: no se escalan
+  doc.bleedMM = 3;
+  setPage(doc, { pageSize: 'A6' });
+  assert.deepEqual([doc.mm.cellWidth, doc.baseline.stepPt, doc.bleedMM], [10, 12, 3]);
 });
 
 test('doble página: un SVG con las dos, sin ids repetidos y con el sangrado por afuera', () => {
