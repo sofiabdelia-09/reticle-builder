@@ -254,13 +254,9 @@
 }
 
 /* ---------- panel ---------- */
-.cc-tabs > .ui-tablist {
-  position: sticky;
-  top: -16px; /* el relleno de .sh-panel-scroll */
-  z-index: 1;
-  margin: -16px -16px 0;
-  padding: 0 var(--sp-2);
-  background: var(--panel);
+.sh-panel > .sh-panel-scroll > .cc-tabs > .ui-tablist {
+  margin-top: calc(-1 * var(--panel-pad-top)); /* contra el borde del panel */
+  padding: 0 var(--sp-2); /* son cinco: con el relleno común quedan apretadas */
 }
 
 .cc-tabs .cc-formats {
@@ -488,10 +484,5 @@
 
   .is-sheet-open .cc-hero-hex {
     font-size: var(--fs-lg);
-  }
-
-  .cc-tabs > .ui-tablist {
-    top: -4px;
-    margin: -4px -14px 0;
   }
 }
