@@ -514,12 +514,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .route-loading-spinner {
-    animation-duration: 2.4s;
-  }
-}
-
 .topbar {
   display: flex;
   align-items: center;

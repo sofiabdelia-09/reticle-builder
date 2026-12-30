@@ -87,3 +87,31 @@ button.primary:hover {
 h1[data-route-focus]:focus-visible {
   outline: none;
 }
+
+/* ---------- accesibilidad ---------- */
+:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* Un indicador de carga quieto parece colgado: sigue girando, más lento. */
+  .route-loading-spinner,
+  .ui-spinner {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .ui-progress.is-indeterminate .ui-progress-bar {
+    animation-duration: 3s !important;
+    animation-iteration-count: infinite !important;
+  }
+}
