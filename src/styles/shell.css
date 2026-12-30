@@ -352,21 +352,6 @@
     padding: 0;
   }
 
-  /* Herramientas que todavía usan el .stage viejo adentro del armazón. */
-  .sh-stage.stage {
-    overflow: auto;
-    padding: var(--sp-3);
-    gap: var(--sp-2);
-  }
-
-  .sh-stage.stage .pa-stage {
-    min-height: 0;
-  }
-
-  .sh-stage.stage .info {
-    margin-top: 0;
-  }
-
   .sh-panel {
     flex: 1;
     border-left: none;
@@ -453,26 +438,7 @@
   }
 }
 
-/* ===================== armazón viejo ===================== */
-.tool-reticulas,
-.tool-color,
-.tool-pixelart,
-.tool-dtf {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-/* ---------- Topbar ---------- */
-.topbar-left {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  min-width: 0;
-}
-
-/* ---------- Carga de una ruta que baja su chunk (Estudio 3D) ---------- */
+/* ---------- carga de una ruta (cada herramienta baja su chunk) ---------- */
 .route-loading {
   height: 100%;
   min-height: 60vh;
@@ -514,54 +480,8 @@
   }
 }
 
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.8rem 1.4rem;
-  background: linear-gradient(180deg, rgba(22, 32, 27, 0.9), rgba(14, 21, 18, 0.6));
-  backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--border);
-  box-shadow: 0 1px 0 rgba(51, 255, 136, 0.08);
-}
-
-.topbar h1 {
-  font-size: 1.05rem;
-  margin: 0;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  font-weight: 700;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-/* En desktop el wrapper desaparece y sus botones fluyen en la topbar. */
-.export-actions {
-  display: contents;
-}
-
-#mobile-actions-slot:empty {
-  display: none;
-}
-
-/* ---------- Layout ---------- */
-.layout {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 340px;
-  min-height: 0;
-}
-
+/* ---------- viejas: las usan Pixel Art, DTF y Fuentes sobre el .sh-stage ----------
+   Se borran cuando las tres pasen al kit (.ui-canvas y .ui-hud). */
 .stage {
   display: flex;
   flex-direction: column;
@@ -585,107 +505,15 @@
   background: rgba(22, 32, 27, 0.5);
 }
 
-/* ---------- Controls ---------- */
-.controls {
-  background: linear-gradient(180deg, rgba(16, 22, 18, 0.95), rgba(10, 15, 12, 0.95));
-  border-left: 1px solid var(--border);
-  padding: 1.1rem;
-  overflow-y: auto;
-}
-
-/* ---------- Scrollbar ---------- */
-.controls::-webkit-scrollbar,
-.stage::-webkit-scrollbar {
-  width: 10px;
-}
-
-.controls::-webkit-scrollbar-thumb,
-.stage::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-
-.controls::-webkit-scrollbar-thumb:hover,
-.stage::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-2);
-  background-clip: padding-box;
-}
-
 @media (max-width: 760px) {
-  .tool-reticulas,
-  .tool-color,
-  .tool-pixelart,
-  .tool-dtf {
-    flex: none;
-    overflow: visible;
-  }
-
-  .topbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.7rem;
-    padding: 0.8rem 1rem;
-  }
-  .topbar-left {
-    justify-content: center;
-  }
-  .topbar h1 {
-    font-size: 1rem;
-    text-align: center;
-  }
-  .topbar-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
-  }
-  .topbar-actions button,
-  .topbar-actions .import-label {
-    width: 100%;
-    text-align: center;
-    padding: 0.7rem 0.5rem;
-  }
-  .topbar-actions button.primary {
-    grid-column: 1 / -1;
-  }
-
-  .layout {
-    display: block;
-    flex: none;
-  }
-
   .stage {
-    overflow: visible;
-    padding: 1.1rem 1rem;
-    gap: 1.5rem;
+    padding: var(--sp-3);
+    gap: var(--sp-2);
   }
+
   .info {
     align-self: stretch;
-    white-space: normal;
     line-height: 1.5;
     border-radius: 12px;
-    margin-top: 0.25rem;
-  }
-
-  .controls {
-    border-left: none;
-    border-top: 1px solid var(--border);
-    overflow: visible;
-    padding: 1.1rem 1rem 1.5rem;
-  }
-
-  #mobile-actions-slot {
-    padding: 1rem 1rem 2rem;
-    border-top: 1px solid var(--border);
-  }
-  #mobile-actions-slot .export-actions {
-    display: grid;
-    gap: 0.6rem;
-  }
-  #mobile-actions-slot .export-actions button {
-    width: 100%;
-    text-align: center;
-    padding: 0.85rem;
   }
 }
