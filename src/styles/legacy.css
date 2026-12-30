@@ -72,12 +72,6 @@
   color: var(--text);
 }
 
-.unit-suffix {
-  color: var(--accent-2);
-  font-size: 0.7rem;
-  font-weight: 600;
-}
-
 .control-row input[type="number"],
 .control-row select {
   font: inherit;

@@ -41,12 +41,11 @@ Mockups de producto sobre modelos 3D generados en código, listos para vestir co
 - **Diseño:** subí, arrastrá o pegá tu imagen; editor de capas (imagen, texto, formas) por zona imprimible, y arrastre del arte directo sobre el modelo.
 - **Escena:** vistas predefinidas, órbita libre, auto-rotación y varios fondos e iluminaciones.
 - **Exportar:** PNG/JPG/WebP en varios tamaños (con fondo transparente), pack de vistas en zip, video giratorio y sólo el diseño.
-- **Desde una foto (`#/mockup-foto`):** el modo anterior: subís la foto de tu prenda y el diseño toma su relieve y sus sombras.
 
 ## Stack
 
 - [Vite](https://vitejs.dev/) + TypeScript (vanilla, sin framework).
-- Casi sin dependencias de runtime: el render 2D, las conversiones y los generadores de archivos (SVG, PNG, `.ase`, zip) están hechos a mano. Las excepciones son `opentype.js` (Constructor de Fuentes) y `three` (Estudio 3D, en un chunk que sólo se baja al entrar a `#/mockup`).
+- Casi sin dependencias de runtime: el render 2D, las conversiones y los generadores de archivos (SVG, PNG, `.ase`, zip) están hechos a mano. Las excepciones son `opentype.js` (Constructor de Fuentes) y `three` (Estudio 3D, que sólo se baja al entrar a `#/mockup`). Cada herramienta va en su propio chunk y se carga al entrar.
 - Ruteo del lado del cliente por *hash* (`#/`, `#/reticulas`, `#/color`, `#/mockup`…).
 
 ## Desarrollo
@@ -68,8 +67,13 @@ npm run dev -- --host
 
 ```
 src/
-  main.ts            Router por hash; monta la vista según la ruta
+  main.ts            Router por hash; carga cada herramienta bajo demanda
+  tools.ts           Registro de herramientas (inicio, rutas, títulos, selector)
+  route.ts           Ruta y parámetros en el hash (#/color?c=1ABC9C)
   home.ts            Página de inicio con las tarjetas de herramientas
+  ui/                Kit de interfaz: barra común, controles, diálogos, avisos, íconos
+  style.css          Entrada de estilos (importa src/styles/)
+  styles/            tokens, base, shell, legacy, ui y uno por herramienta en tools/
   reticulas.ts       Herramienta Constructor de Retículas
     controls.ts        Panel de controles (declarativo)
     grid.ts            Geometría de las grillas (modular y cuadrícula)
@@ -78,11 +82,12 @@ src/
   colorconverter.ts  Herramienta Conversor de Color
     color.ts           Conversiones HEX/RGB/CMYK/HSL y armonías
     ase.ts             Generador de archivos .ase
-  mockup3d/          Estudio de Mockups 3D (three.js, carga bajo demanda)
+  pixelart.ts        Generador de Pixel Art
+  dtf.ts             Optimizador DTF
+  fonts.ts           Constructor de Fuentes
+  mockup3d/          Estudio de Mockups 3D (three.js)
     products/          Un producto 3D por archivo
-  mockup.ts          Mockup desde una foto
   colorpicker.ts     Selector de color reutilizable (área SV + tono + alfa)
-  style.css          Estilos globales (tema oscuro)
 ```
 
 ## Despliegue

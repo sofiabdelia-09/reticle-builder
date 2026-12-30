@@ -33,6 +33,7 @@
 
 /* ---------- botón ---------- */
 .ui-btn {
+  position: relative; /* contiene al texto oculto (.ui-sr) */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -260,6 +261,7 @@
 
 /* ---------- fila: etiqueta + control ---------- */
 .ui-field {
+  position: relative;
   min-width: 0;
   margin: 0;
   display: flex;
