@@ -32,7 +32,7 @@ export const TOOLS: ToolDef[] = [
     icon: 'toolDtf',
     description: 'Cargá tus diseños y se acomodan solos en la plancha, para pagar menos metros.',
     group: 'Producción',
-    outputs: ['PNG a 300 DPI'],
+    outputs: ['PNG a 300 DPI', 'ZIP'],
   },
   {
     id: 'mockup',
@@ -42,7 +42,7 @@ export const TOOLS: ToolDef[] = [
     icon: 'toolMockup',
     description: 'Mirá tu diseño puesto en remeras, tazas, bolsas y packaging. Giralo, elegí colores y escena, y sacá las fotos.',
     group: 'Producción',
-    outputs: ['PNG', 'JPG', 'ZIP de vistas', 'Video'],
+    outputs: ['PNG', 'JPG', 'WebP', 'ZIP de vistas', 'Video'],
     badge: 'Nuevo',
   },
   {
@@ -53,7 +53,7 @@ export const TOOLS: ToolDef[] = [
     icon: 'toolReticulas',
     description: 'Columnas, márgenes y cuadrículas a la medida de tu página, para diagramar encima.',
     group: 'Diseño',
-    outputs: ['SVG', 'PNG'],
+    outputs: ['SVG', 'PNG', 'PDF'],
   },
   {
     id: 'color',
@@ -63,7 +63,7 @@ export const TOOLS: ToolDef[] = [
     icon: 'toolColor',
     description: 'Pasá un color de pantalla a imprenta y al revés, y armá tu paleta.',
     group: 'Diseño',
-    outputs: ['ASE para Adobe', 'CSS', 'JSON'],
+    outputs: ['ASE para Adobe', 'CSS', 'JSON', 'SVG'],
   },
   {
     id: 'pixel',
