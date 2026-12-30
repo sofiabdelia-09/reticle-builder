@@ -65,7 +65,7 @@ export const GRID_PRESETS: readonly GridPreset[] = [
   },
   {
     id: 'web-12',
-    name: '12 columnas web',
+    name: 'Web 12 col.',
     description: 'Pantalla de 1920 px con contenedor de 1200 px, columnas de 78 px y medianil de 24 px.',
     config: modular(12, 1, 24, [0, 0, 360, 360], { unit: 'px', pageSize: '1920×1080 px' }),
   },

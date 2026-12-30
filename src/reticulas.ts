@@ -10,6 +10,7 @@ import { createMenu, type MenuItem } from './reticulasmenu.ts';
 import { buildExportSVG, buildPreview, sheetFrame, spotAt, type Spot } from './reticulaspages.ts';
 import { createViewer } from './reticulasview.ts';
 import { getRouteParams, setRouteParams } from './route.ts';
+import { buildLayers } from './svg.ts';
 import { fromMM, orientationApplies } from './types.ts';
 import { alertDialog } from './ui/dialog.ts';
 import { el } from './ui/dom.ts';
@@ -81,6 +82,7 @@ export function mountReticulas(app: HTMLElement): () => void {
 
   const shell = mountShell(app, {
     toolId: 'reticulas',
+    leftPanel: 'Página y márgenes',
     actions: [
       { id: 'reset', label: 'Restablecer', icon: 'restart', variant: 'ghost', iconOnly: true, title: 'Volver a los valores iniciales', onClick: reset },
       { id: 'share', label: 'Copiar link', icon: 'link', title: 'Copiar un link que abre esta retícula', onClick: () => void share() },
@@ -98,7 +100,8 @@ export function mountReticulas(app: HTMLElement): () => void {
     bottomInset: () => info.offsetHeight + 12,
   });
   canvas.append(viewer.el, info);
-  shell.stage.append(canvas);
+  const canvasBar = el('div', 'rt-layers');
+  shell.stage.append(canvasBar, canvas);
 
   // ---- guardado ----
   let saveTimer = 0;
@@ -152,7 +155,11 @@ export function mountReticulas(app: HTMLElement): () => void {
     );
     const problem = report.errors[0]?.message;
     if (problem) info.append(el('span', 'rt-invalid', problem));
-    else for (const w of describeGrid(cfg).warnings) info.append(el('span', 'rt-warning', w));
+    else {
+      const { warnings } = describeGrid(cfg);
+      if (!buildLayers(cfg, true).layers.length) warnings.push('Todas las capas están ocultas: el archivo saldría vacío');
+      for (const w of warnings) info.append(el('span', 'rt-warning', w));
+    }
 
     const frame = sheetFrame(cfg, doc.spread);
     viewer.setContent(
@@ -184,7 +191,7 @@ export function mountReticulas(app: HTMLElement): () => void {
     closeUndo = toast(message, { action: { label: 'Deshacer', onClick: () => replaceDoc(before) } });
   }
 
-  const controls = buildControls(shell.panel, doc, {
+  const controls = buildControls({ left: shell.left!.panel, right: shell.panel, canvasBar }, doc, {
     onChange: () => {
       render();
       scheduleSave();
@@ -192,6 +199,7 @@ export function mountReticulas(app: HTMLElement): () => void {
     onPreset: (preset: GridPreset) =>
       replaceWithUndo(applyPreset(doc, preset), `Plantilla “${preset.name}” aplicada.`),
   });
+  shell.left!.onFold(controls.setFolded);
   render();
 
   function reset(): void {
