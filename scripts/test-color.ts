@@ -9,6 +9,7 @@ import { simulateColorVision } from '../src/colorvision.ts';
 import { extractPalette } from '../src/paletteextract.ts';
 import { ACTIVE_PALETTE_KEY, PALETTES_KEY, createPaletteStore } from '../src/palettestore.ts';
 import * as exp from '../src/paletteexport.ts';
+import * as ui from '../src/colorconverter-model.ts';
 import { buildAseBlob, buildAseGroupsBlob } from '../src/ase.ts';
 
 type RGB = color.RGB;
@@ -510,6 +511,65 @@ await test('buildAseBlob: mismos bytes que siempre', async () => {
     '41534546' + '00010000' + '00000001' + '0001' + '00000024' + '0008' +
       '0023004600460030003000300030' + '0000' + '52474220' + '3f800000' + '00000000' + '00000000' + '0002',
   );
+});
+
+// ---------- colorconverter-model.ts ----------
+const teal = ui.modelFromRgb(rgb(26, 188, 156));
+
+await test('modelo: el grupo editado conserva lo tipeado y los demás se derivan', () => {
+  // negro con tinta de más: el RGB es 0,0,0 y no puede recordar C, M ni Y
+  const rich = ui.editCmyk(teal, { c: 80, m: 70, y: 70, k: 100 });
+  assert.deepEqual(rich.rgb, rgb(0, 0, 0));
+  assert.deepEqual(rich.cmyk, { c: 80, m: 70, y: 70, k: 100 });
+  assert.equal(spaces.inkWarning(rich.cmyk)?.kind, 'tinta');
+  assert.deepEqual(ui.editCmyk(rich, { k: 90 }).cmyk, { c: 80, m: 70, y: 70, k: 90 });
+  assert.deepEqual(ui.modelFromRgb(rgb(255, 0, 0), rich).cmyk, { c: 0, m: 100, y: 100, k: 0 });
+  assert.equal(ui.cmykText(rich.cmyk), 'cmyk(80%, 70%, 70%, 100%)');
+});
+
+await test('modelo: el tono sobrevive a grises, negro y blanco', () => {
+  const grey = ui.editHsl(teal, { s: 0 });
+  assert.equal(grey.rgb.r, grey.rgb.g);
+  near(ui.editHsl(grey, { s: teal.hsl.s }).hsl.h, teal.hsl.h, 1e-9);
+  assert.deepEqual(ui.editHsl(grey, { s: teal.hsl.s }).rgb, teal.rgb);
+  for (const l of [0, 100]) {
+    assert.deepEqual(ui.editHsl(ui.editHsl(teal, { l }), { l: teal.hsl.l }).rgb, teal.rgb);
+  }
+  const flat = ui.editOklch(teal, { C: 0 });
+  assert.deepEqual(ui.editOklch(flat, { C: teal.oklch.C }).rgb, teal.rgb);
+  near(ui.modelFromRgb(rgb(90, 90, 90), teal).oklch.h, teal.oklch.h, 1e-9);
+});
+
+await test('modelo: OKLCH fuera de sRGB se avisa, y un RGB nunca dispara el aviso', () => {
+  assert.equal(spaces.inSrgbGamut(ui.editOklch(teal, { C: 0.4 }).oklch), false);
+  for (const c of cube(17)) assert.ok(spaces.inSrgbGamut(ui.modelFromRgb(c).oklch), color.formatHex(c));
+});
+
+await test('modelo: texto pegado, con las tintas de cmyk()', () => {
+  assert.equal(ui.editText(teal, 'no es un color'), null);
+  assert.deepEqual(ui.editText(teal, 'coral')?.model.rgb, rgb(255, 127, 80));
+  for (const text of ['cmyk(75, 68, 67, 100)', 'cmyk(75% 68% 67% 100%)', 'device-cmyk(.75 .68 .67 1)']) {
+    const c = ui.editText(teal, text)!.model.cmyk;
+    near(spaces.totalInk(c), 310, 1e-9, text);
+  }
+  assert.deepEqual(ui.editText(teal, 'rgb(255, 0, 0)')?.model.cmyk, { c: 0, m: 100, y: 100, k: 0 });
+});
+
+await test('modelo: casi iguales, pares confundidos, claves y grupos .ase', () => {
+  assert.equal(ui.almostEqual('#1ABC9C', ['#FF0000', '#1ABC9D']), '#1ABC9D');
+  assert.equal(ui.almostEqual('#1ABC9C', ['#1ABC9C']), null);
+  assert.deepEqual(ui.confusedPairs(['#000000', '#FFFFFF'], 'protanopia'), []);
+  // rojo y verde de igual luminosidad: el caso clásico
+  const red = rgb(190, 90, 70);
+  const seen = simulateColorVision(red, 'deuteranopia');
+  assert.equal(ui.confusedPairs([color.formatHex(red), color.formatHex(seen)], 'deuteranopia').length, 1);
+  assert.deepEqual(ui.colorKeys([{ hex: '#A' }, { hex: '#B' }, { hex: '#A' }]), ['#A/1', '#B/1', '#A/2']);
+  const groups = ui.aseGroups([
+    { id: '1', name: 'A', colors: [{ hex: '#FF0000', name: 'Rojo' }] },
+    { id: '2', name: 'Vacía', colors: [] },
+    { id: '3', name: 'B', colors: [{ hex: '#EE0000', name: 'Rojo' }] },
+  ]);
+  assert.deepEqual(groups.map((g) => [g.name, g.colors[0].name]), [['A', 'Rojo'], ['B', 'Rojo 2']]);
 });
 
 console.log(`\n${passed} bien, ${failed} con fallas`);
