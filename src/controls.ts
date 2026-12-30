@@ -1,11 +1,11 @@
 import { MAX_BLEED_MM, MAX_TRACKS, computeGrid, type MarginRatio } from './grid.ts';
-import { GRID_PRESETS, MEASURE_KEYS, applyGridPreset, type GridPreset } from './gridpresets.ts';
+import { GRID_PRESETS, type GridPreset } from './gridpresets.ts';
 import {
-  PAGE_SIZE_IDS, UNITS, pageChanged, setMeasure, toConfig, toggleRatio,
+  PAGE_SIZE_IDS, UNITS, isPresetActive, pageChanged, setMeasure, toConfig, toggleRatio,
   type GridDoc, type MeasureKey,
 } from './reticulasdoc.ts';
 import { buildLayers, type LayerId } from './svg.ts';
-import { DEFAULT_CONFIG, fromMM, orientationApplies, toMM, type GridConfig } from './types.ts';
+import { DEFAULT_CONFIG, fromMM, orientationApplies, toMM } from './types.ts';
 import {
   button,
   colorRow,
@@ -319,17 +319,6 @@ function presetThumb(preset: GridPreset): string {
   );
 }
 
-const close = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
-
-/** Si la retícula es la que daría aplicar la plantilla de nuevo. */
-function isPresetActive(cfg: GridConfig, preset: GridPreset): boolean {
-  const next = applyGridPreset(cfg, preset);
-  const measures: readonly string[] = MEASURE_KEYS;
-  return (Object.keys(preset.config) as (keyof GridConfig)[]).every((key) =>
-    measures.includes(key) ? close(next[key] as number, cfg[key] as number) : next[key] === cfg[key],
-  );
-}
-
 const RATIOS: { id: MarginRatio; label: string; title: string }[] = [
   { id: '2:3:4:6', label: '2:3:4:6', title: 'Interno, superior, externo e inferior en proporción 2:3:4:6' },
   { id: 'van-de-graaf', label: 'Van de Graaf', title: 'Novenos de la página: la caja mantiene la proporción de la hoja' },
@@ -457,7 +446,7 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
       b.append(thumb, el('span', 'rt-preset-name', preset.name));
       b.addEventListener('click', () => o.onPreset(preset));
       watchers.push(() => {
-        const active = isPresetActive(toConfig(doc), preset);
+        const active = isPresetActive(doc, preset);
         b.classList.toggle('is-active', active);
         b.setAttribute('aria-pressed', String(active));
       });

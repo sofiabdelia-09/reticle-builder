@@ -1,8 +1,8 @@
 import { buildControls, type FieldErrors } from './controls.ts';
 import { describeGrid, pageDimsMM, validateGrid } from './grid.ts';
-import { applyGridPreset, type GridPreset } from './gridpresets.ts';
+import type { GridPreset } from './gridpresets.ts';
 import {
-  cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, parseJSON, serializeDoc, toConfig,
+  applyPreset, cloneDoc, decodeDoc, defaultDoc, encodeDoc, parseJSON, serializeDoc, toConfig,
   type GridDoc,
 } from './reticulasdoc.ts';
 import { PRINT_DPI, pngSize, renderPDF, renderPNG } from './reticulasexport.ts';
@@ -190,7 +190,7 @@ export function mountReticulas(app: HTMLElement): () => void {
       scheduleSave();
     },
     onPreset: (preset: GridPreset) =>
-      replaceWithUndo(fromConfig(applyGridPreset(toConfig(doc), preset), doc.spread), `Plantilla “${preset.name}” aplicada.`),
+      replaceWithUndo(applyPreset(doc, preset), `Plantilla “${preset.name}” aplicada.`),
   });
   render();
 

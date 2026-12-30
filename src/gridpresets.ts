@@ -1,5 +1,6 @@
-import { pageDimsMM, validateGrid } from './grid.ts';
-import { fromMM, toMM, type GridConfig } from './types.ts';
+import { pageDimsMM } from './grid.ts';
+import { LAYOUT_KEYS, fitLayout, type Layout, type LayoutBase } from './gridfit.ts';
+import { DEFAULT_CONFIG, PAGE_SIZES_MM, fromMM, toMM, type GridConfig } from './types.ts';
 
 export interface GridPreset {
   id: string;
@@ -82,22 +83,26 @@ export const GRID_PRESETS: readonly GridPreset[] = [
   },
 ];
 
+/** Hoja para la que están pensadas las plantillas que no traen la suya. */
+const PRESET_PAGE = PAGE_SIZES_MM.A4;
+
+/** Márgenes y medianiles de la plantilla, en mm y con su página. */
+export function presetBase(preset: GridPreset): LayoutBase {
+  const cfg: GridConfig = { ...DEFAULT_CONFIG, ...preset.config };
+  const { w, h } = preset.config.pageSize ? pageDimsMM(cfg) : PRESET_PAGE;
+  const mm = Object.fromEntries(LAYOUT_KEYS.map((key) => [key, toMM(cfg[key], cfg.unit)])) as Layout;
+  return { w, h, mm };
+}
+
 /**
  * Devuelve una config nueva con el preset aplicado, conservando la unidad de
- * trabajo (convierte las medidas). Si el preset no define la hoja y no entra en
- * la actual, achica márgenes y medianiles en proporción a una A4.
+ * trabajo. Si el preset no define la hoja, sus medidas (pensadas para una A4) se
+ * adaptan a la actual con la misma regla que un cambio de página: da lo mismo
+ * elegir primero el tamaño o la plantilla.
  */
 export function applyGridPreset(cfg: GridConfig, preset: GridPreset): GridConfig {
-  const { unit: presetUnit = cfg.unit, ...values } = preset.config;
-  const next: GridConfig = { ...cfg, ...values };
-  for (const key of MEASURE_KEYS) {
-    const v = values[key];
-    if (v !== undefined) next[key] = fromMM(toMM(v, presetUnit), cfg.unit);
-  }
-  if (!values.pageSize && !validateGrid(next).ok) {
-    const { w, h } = pageDimsMM(next);
-    const k = Math.min(1, w / 210, h / 297);
-    for (const key of MEASURE_KEYS) if (values[key] !== undefined) next[key] *= k;
-  }
+  const next: GridConfig = { ...cfg, ...preset.config, unit: cfg.unit };
+  const layout = fitLayout(presetBase(preset), pageDimsMM(next), next, cfg.unit);
+  for (const key of LAYOUT_KEYS) next[key] = fromMM(layout[key], cfg.unit);
   return next;
 }
