@@ -17,7 +17,7 @@ export function slugify(text: string): string {
 }
 
 /** Desambigua repetidos agregando 2, 3… sin pisar un nombre que ya exista. */
-function uniqueNames(names: string[], separator: string): string[] {
+export function uniqueNames(names: readonly string[], separator: string): string[] {
   const reserved = new Set(names);
   const used = new Set<string>();
   return names.map((name) => {
