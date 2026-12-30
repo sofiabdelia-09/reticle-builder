@@ -4,6 +4,7 @@
 @import './styles/base.css';
 @import './styles/shell.css';
 @import './styles/legacy.css';
+@import './styles/ui.css';
 @import './styles/tools/home.css';
 @import './styles/tools/reticulas.css';
 @import './styles/tools/color.css';
