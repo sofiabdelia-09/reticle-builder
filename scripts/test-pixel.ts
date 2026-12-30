@@ -8,6 +8,9 @@ import { bayerMatrix, ditherToPalette } from '../src/pixeldither.ts';
 import { applyEdits, editsFromJSON, editsToJSON, recordEdits, remapEdits, type EditLayer } from '../src/pixeledits.ts';
 import { buildPattern, patternSize, patternToSVG } from '../src/pixelpattern.ts';
 import { nearestInPalette, oklabToRgb, quantize, rgbToOklab } from '../src/pixelquant.ts';
+import * as pdoc from '../src/pixelartdoc.ts';
+import { brushCells, constrain, drawPoints, drawShape, fillAt } from '../src/pixelartdraw.ts';
+import { exportPlan, svgText } from '../src/pixelartexport.ts';
 import * as tools from '../src/pixeltools.ts';
 
 let passed = 0;
@@ -459,6 +462,137 @@ test('paletas: ids intactos y nombres propios únicos', () => {
   assert.deepEqual(PALETTES.map((p) => p.id), Array.from({ length: 12 }, (_, i) => `p${i}`));
   assert.equal(new Set(PALETTES.map((p) => p.title)).size, 12);
   for (const p of PALETTES) assert.equal(p.name, `${p.title} · ${p.colors.length} colores`);
+});
+
+// ---------- pixelartdoc ----------
+const S = pdoc.DEFAULT_SETTINGS;
+const solid = (cols: number, rows: number, c: Cell): PixelGrid => ({ cols, rows, cells: new Array(cols * rows).fill(c) });
+
+test('documento: los retoques sobreviven a bajar y volver a subir la resolución', () => {
+  const start = pdoc.composeDoc(S, solid(16, 16, R), []);
+  const noisy = randomGrid(16, 16, 3, [R, R, R, G, B, null]);
+  const edited = pdoc.editDoc(start, noisy);
+  assert.equal(pdoc.lostEdits(edited), 0);
+  assert.equal(pdoc.editDoc(edited, noisy), edited); // sin cambios no hay entrada nueva
+  const small = pdoc.rebuildDoc(edited, S, solid(5, 5, R));
+  assert.ok(pdoc.lostEdits(small) > 0);
+  const back = pdoc.rebuildDoc(small, S, solid(16, 16, R));
+  assert.deepEqual(back.grid.cells, noisy.cells);
+  assert.equal(pdoc.lostEdits(back), 0);
+  // otra paleta: cambia la base, los retoques quedan
+  const other = pdoc.rebuildDoc(edited, S, solid(16, 16, G));
+  noisy.cells.forEach((c, i) => assert.equal(other.grid.cells[i], c === R ? G : c));
+  assert.equal(pdoc.clearEdits(other).edits.size, 0);
+});
+
+test('encuadre: mueve los retoques con el dibujo y se repite al volver a pixelar', () => {
+  const raw = grid('....', '.rg.', '....');
+  const doc = pdoc.editDoc(pdoc.composeDoc(S, raw, []), grid('....', '.b..', '....')); // pinta uno, borra otro
+  assert.deepEqual([...doc.edits.values()], [B, null]);
+  const flipped = pdoc.frameDoc(doc, { t: 'flip', axis: 'x' });
+  assert.deepEqual(show(flipped.grid), ['....', '..b.', '....']);
+  assert.equal(flipped.edits.size, 2);
+  assert.deepEqual(show(pdoc.rebuildDoc(flipped, S, raw).grid), show(flipped.grid));
+  assert.equal(pdoc.frameDoc(flipped, { t: 'flip', axis: 'x' }).ops.length, 0);
+
+  const right = pdoc.frameDoc(doc, { t: 'shift', dx: 1 / 4, dy: 0 });
+  assert.deepEqual(show(right.grid), ['....', '..b.', '....']);
+  const home = pdoc.frameDoc(right, { t: 'shift', dx: -1 / 4, dy: 0 });
+  assert.equal(home.ops.length, 0);
+  assert.deepEqual(show(home.grid), show(doc.grid));
+
+  const crop = pdoc.cropOp(raw)!;
+  const cropped = pdoc.frameDoc(pdoc.composeDoc(S, raw, []), crop);
+  assert.deepEqual(show(cropped.grid), ['rg']);
+  assert.deepEqual(show(pdoc.rebuildDoc(cropped, S, raw).grid), ['rg']);
+  const double = grid('........', '........', '..rrgg..', '..rrgg..', '........', '........');
+  assert.deepEqual(show(pdoc.rebuildDoc(cropped, S, double).grid), ['rrgg', 'rrgg']);
+  assert.equal(pdoc.cropOp(cropped.grid), null);
+});
+
+test('sesión: ida y vuelta, y datos rotos', () => {
+  const g = randomGrid(31, 17, 8, [null, R, R, G, B]);
+  assert.deepEqual(pdoc.unpackGrid(JSON.parse(JSON.stringify(pdoc.packGrid(g)))), g);
+  const small = pdoc.rebuildDoc(pdoc.editDoc(pdoc.composeDoc(S, solid(31, 17, R), []), g), S, solid(9, 5, R));
+  const data = { doc: pdoc.frameDoc(small, { t: 'flip', axis: 'y' }), prefs: { ...pdoc.DEFAULT_PREFS, cm: 12.5 }, source: null, imageId: 'x' };
+  assert.deepEqual(pdoc.sessionFromJSON(JSON.parse(JSON.stringify(pdoc.sessionToJSON(data)))), data);
+  const raw = JSON.parse(JSON.stringify(pdoc.sessionToJSON({ ...data, doc: small })));
+  // recargar con la resolución baja no pierde los retoques finos
+  assert.deepEqual(pdoc.rebuildDoc(pdoc.sessionFromJSON(raw)!.doc, S, solid(31, 17, R)).grid, g);
+
+  assert.equal(pdoc.sessionFromJSON(null), null);
+  assert.equal(pdoc.sessionFromJSON({ v: 2, base: { cols: 2, rows: 2, colors: ['rojo'], runs: [0, 4] } }), null);
+  assert.equal(pdoc.unpackGrid({ cols: 2, rows: 2, colors: [R], runs: [0, 5] }), null);
+  assert.equal(pdoc.unpackGrid({ cols: 1e6, rows: 1e6, colors: [R], runs: [0, 1e12] }), null);
+  const odd = pdoc.sessionFromJSON({ ...raw, settings: { cols: 9999, bgColor: 'x', paletteId: 'p99', dither: 7 }, prefs: 4, ops: [{ t: 'crop' }], edits: { cols: 2, rows: 2, list: [[50, R], [1, B]] } })!;
+  assert.deepEqual([odd.doc.settings.cols, odd.doc.settings.bgColor, odd.doc.settings.paletteId, odd.doc.settings.dither], [200, '#FFFFFF', 'original', 'none']);
+  assert.deepEqual([odd.doc.ops.length, odd.doc.origin.edits.size], [0, 1]);
+});
+
+test('sesión v1: conserva la métrica vieja y recupera los retoques', () => {
+  const saved = grid('rr', 'b.');
+  const old = pdoc.legacySession({ v: 1, state: { cols: 20, cellPx: 9, brush: '#abcdef' }, grid: saved, img: null })!;
+  assert.deepEqual([old.settings.cols, old.settings.metric, old.prefs.cellPx, old.prefs.brush], [20, 'rgb', 9, '#ABCDEF']);
+  assert.deepEqual(old.grid, saved);
+  assert.equal(pdoc.legacySession({ v: 1, grid: { cols: 3, rows: 3, cells: [] } }), null);
+  const base: PixelGrid = { cols: 2, rows: 2, cells: ['#FA0505', R, R, R] };
+  assert.deepEqual(pdoc.guessEdits(base, saved), new Map([[2, B], [3, null]]));
+});
+
+test('una grilla importada se puede volver a colorear', () => {
+  const g = randomGrid(12, 9, 2, [null, R, G, B]);
+  const s = pdoc.samplesFromGrid(g);
+  assert.deepEqual(px.quantizeSamples(s, pdoc.quantizeOpts(S, null)), g);
+  const two = px.quantizeSamples(s, pdoc.quantizeOpts({ ...S, reduce: true, maxColors: 2, fixedColors: [G] }, null));
+  assert.equal(px.distinctColors(two).length, 2);
+  assert.ok(two.cells.includes(G));
+  assert.deepEqual(pdoc.parseHexList('1abc9c, #1ABC9C\nzz #e74c3c'), ['#1ABC9C', '#E74C3C']);
+});
+
+// ---------- pixelartdraw ----------
+test('dibujo: pincel par en espejo, máscara, balde y Shift', () => {
+  const o = { color: R, size: 1, axes: [] as tools.MirrorAxis[], mask: null as string | null };
+  const blank = solid(8, 3, null);
+  for (const size of [1, 2, 3, 4]) {
+    const g = drawPoints(blank, [{ x: 2, y: 1 }], { ...o, size, axes: ['x'] });
+    assert.deepEqual(g, tools.mirrorGrid(g, 'x'), `simétrico con pincel ${size}`);
+    assert.equal(brushCells([{ x: 2, y: 1 }, { x: 3, y: 1 }], size).length, size * (size + 1));
+  }
+  const g = grid('rgr', 'rgr');
+  assert.deepEqual(show(drawPoints(g, [{ x: 0, y: 0 }, { x: 1, y: 0 }], { ...o, color: B, mask: G })), ['rbr', 'rgr']);
+  assert.deepEqual(show(fillAt(g, { x: 0, y: 0 }, { ...o, color: B, axes: ['x'] }, true)), ['bgb', 'bgb']);
+  assert.deepEqual(show(fillAt(g, { x: 0, y: 0 }, { ...o, color: B, mask: G }, true)), show(g));
+  assert.deepEqual(show(drawShape(solid(4, 3, null), 'rect', { x: 0, y: 0 }, { x: 3, y: 2 }, o, false)), ['rrrr', 'r..r', 'rrrr']);
+  assert.deepEqual(constrain('line', { x: 0, y: 0 }, { x: 9, y: 2 }), { x: 9, y: 0 });
+  assert.deepEqual(constrain('line', { x: 5, y: 5 }, { x: 1, y: 8 }), { x: 1, y: 9 });
+  assert.deepEqual(constrain('rect', { x: 5, y: 5 }, { x: 2, y: 6 }), { x: 2, y: 8 });
+});
+
+// ---------- pixelartexport ----------
+test('plan de exportación: px, cm y máximo del navegador', () => {
+  const size = { cols: 64, rows: 32 };
+  const p = pdoc.DEFAULT_PREFS;
+  const a = exportPlan(size, p);
+  assert.deepEqual([a.width, a.height, a.dpi, a.limited], [1024, 512, 300, false]);
+  assert.ok(Math.abs(a.widthCm - 8.67) < 0.01);
+  const b = exportPlan(size, { ...p, sizeMode: 'cm', cm: 20 });
+  assert.deepEqual([b.width, b.widthCm, b.heightCm], [2368, 20, 10]);
+  const c = exportPlan({ cols: 200, rows: 200 }, { ...p, cellPx: 400 });
+  assert.deepEqual([c.scale, c.limited], [81, true]);
+});
+
+test('SVG exportado: se reimporta con sus ajustes, también en cm', () => {
+  const g = randomGrid(20, 10, 6, [null, R, G]);
+  const s = { ...S, paletteId: 'custom', customPalette: [R, G], dither: 'floyd' as const };
+  for (const sizeMode of ['px', 'cm'] as const) {
+    const svg = svgText(g, s, { ...pdoc.DEFAULT_PREFS, sizeMode, cm: 15 });
+    assert.match(svg, sizeMode === 'cm' ? /width="15cm" height="7.5cm"/ : /width="320" height="160"/);
+    const res = px.gridFromRawSVG(rawFrom(svg));
+    assert.ok(res.ok);
+    assert.deepEqual(res.grid, g);
+    assert.deepEqual(pdoc.readSettings(res.config), { ...s, cols: 20 });
+    assert.equal(pdoc.readPrefs(res.config).sizeMode, sizeMode);
+  }
 });
 
 console.log(`\n${passed} bien, ${failed} con fallas`);
