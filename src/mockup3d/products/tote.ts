@@ -1,4 +1,5 @@
-// BOLSA TOTE de lona de algodón (38 × 42 cm), colgada de un gancho invisible.
+// BOLSA TOTE de lona de algodón en tres medidas de catálogo (30 × 35, 35 × 40
+// y 50 × 40 cm, ancho × alto de la BOLSA), colgada de un gancho invisible.
 //
 // No usa `inflate`: una tote tiene la BOCA ABIERTA y eso es lo que la vuelve
 // creíble (se ve el interior, el dobladillo y por dónde entran las asas). Por
@@ -11,32 +12,50 @@
 // geometría real: tubitos que sólo engordan donde hay puntada.
 
 import * as THREE from 'three';
-import type { CameraView, OptionValue, PrintArea, ProductDef } from '../types';
+import type { CameraView, GuideLine, OptionValue, PrintArea, ProductDef } from '../types';
 import { placementsCm } from '../types';
 import { disposeTree, fbm3, mergeGeometries, recomputeNormals, roundedBox, setShadows, tubeAlong } from '../geo';
 
 // ---- medidas (m) ----
-const W = 0.38;
-const H = 0.42;
+/** Una medida de catálogo. La geometría entera sale de acá. */
+interface Spec {
+  id: string;
+  W: number; // ancho de la bolsa
+  H: number; // alto de la bolsa
+  HX: number; // media separación entre los arranques de un asa
+  AW: number; // zona de estampa: ancho
+  AH: number; // zona de estampa: alto
+  ACY: number; // centro de la zona, medido desde el fondo
+}
+// La zona deja ~4 cm a las costuras laterales y al fondo, y 3–4 cm al hilván
+// del dobladillo: es lo que entra cómodo en la plancha sin pisar costuras.
+const SIZES: Record<string, Spec> = {
+  '30x35': { id: '30x35', W: 0.3, H: 0.35, HX: 0.054, AW: 0.22, AH: 0.25, ACY: 0.163 },
+  '35x40': { id: '35x40', W: 0.35, H: 0.4, HX: 0.062, AW: 0.26, AH: 0.29, ACY: 0.185 },
+  // Ancha, tipo bolsa de compras: las asas van bastante más separadas.
+  '50x40': { id: '50x40', W: 0.5, H: 0.4, HX: 0.105, AW: 0.4, AH: 0.29, ACY: 0.185 },
+};
+const DEFAULT_SIZE = '35x40';
+/** Una sesión guardada sin `size` (o con un valor viejo) cae en el default. */
+const specOf = (o: Record<string, OptionValue>): Spec => SIZES[String(o.size)] ?? SIZES[DEFAULT_SIZE];
+
 const HEM = 0.03; // dobladillo de la boca
-const HX = 0.066; // media separación entre los arranques de un asa
 const STRAP_W = 0.026;
 const STRAP_T = 0.0024; // lona doblada en dos
 const CLOTH_T = 0.0011;
 const CORNER = 0.009; // las esquinas del fondo nunca quedan a 90° vivos
 const RIM_R = 0.0042; // radio del canto en las costuras
 const RIM_H = 0.0026;
-const AREA_W = 0.28;
-const AREA_H = 0.3;
-const AREA_CY = 0.192; // centro de la zona, medido desde el fondo
 const STITCH = 0.0042; // paso de puntada
-const WEAVE = 64; // trama fina (~14 hilos/cm): a distancia media se funde en vez de hacer moiré
+const WEAVE = 46; // ~10 hilos/cm, lona de 220 g: se lee en el detalle y de lejos se funde
 const TAG_Y = 0.105; // altura de la etiqueta lateral, desde el fondo
 const PEG_R = 0.0125; // radio de la clavija invisible de la que cuelga
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 const DROPS: Record<string, number> = { long: 0.27, short: 0.16 };
-const dropOf = (o: Record<string, OptionValue>): number => DROPS[String(o.handles)] ?? DROPS.long;
+/** En la bolsa ancha las tiras arrancan más lejos: se alargan para que el lazo
+ *  no quede achatado contra la boca. */
+const dropOf = (o: Record<string, OptionValue>): number => (DROPS[String(o.handles)] ?? DROPS.long) + Math.max(0, specOf(o).HX - 0.066) * 0.9;
 
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 const smooth = (t: number) => {
@@ -47,7 +66,8 @@ const smooth = (t: number) => {
 /** Punto del paño. `x0`,`y0`: coordenadas de la tela plana (y0 = 0 en el
  *  fondo). `s`: +1 frente, −1 espalda. Devuelve la cara de afuera y, en
  *  `inner`, la z de la cara de adentro. */
-function surf(x0: number, y0: number, s: number, out: THREE.Vector3, info?: { cav: number }): number {
+function surf(sp: Spec, x0: number, y0: number, s: number, out: THREE.Vector3, info?: { cav: number }): number {
+  const { W, H, HX } = sp;
   const v = y0 / H;
   let ax = Math.abs(x0);
   let y = y0;
@@ -68,22 +88,29 @@ function surf(x0: number, y0: number, s: number, out: THREE.Vector3, info?: { ca
   // Canto redondo de la costura + panza suave (más llena abajo, casi chata en la boca).
   const rim = d < RIM_R ? Math.sqrt(1 - (1 - d / RIM_R) ** 2) : 1;
   // La boca se abre más entre las asas (el peso de la tela la despega).
-  const mouth = 0.0055 * smooth((v - 0.72) / 0.28) * Math.exp(-((x0 / 0.085) ** 2));
+  const mouth = 0.0055 * smooth((v - 0.72) / 0.28) * Math.exp(-((x0 / (HX * 1.29)) ** 2));
   const belly = (0.0095 + mouth + 0.0115 * Math.sin(Math.PI * clamp01(v * 1.12))) * (1 - (1 - clamp01(d / 0.1)) ** 2);
   // Arrugas: pliegues largos en vertical + un grano más fino. Distintas por paño.
   const fade = smooth(d / 0.035);
   const seed = s > 0 ? 3 : 11;
-  let wr = fbm3(x0 / 0.09, y0 / 0.27, 0.3, 2, seed) * 0.0105 + fbm3(x0 / 0.03, y0 / 0.05, 1.7, 2, seed + 5) * 0.0011;
+  // Un paño más grande cuelga más flojo: los pliegues crecen con el ancho.
+  const amp = 1.3 * (0.6 + 0.4 * (W / 0.35));
+  let wr = fbm3(x0 / 0.09, y0 / 0.27, 0.3, 2, seed) * 0.0105 * amp + fbm3(x0 / 0.03, y0 / 0.05, 1.7, 2, seed + 5) * 0.0011;
   // Un pliegue diagonal amplio, como de bolsa que estuvo doblada.
   wr += Math.sin((x0 * 0.8 + y0 * 0.5) * 34 + s) * 0.0011 * smooth((0.75 - v) / 0.3);
   // Marcas de doblado (la bolsa viene plegada en cuatro): quiebres finos que
   // van para el mismo lado en los dos paños.
-  wr -= s * 0.0021 * (Math.exp(-Math.abs(y0 - 0.205) / 0.0045) * (0.6 + 0.4 * fbm3(x0 / 0.05, 0, 4, 2, 9)) + 0.8 * Math.exp(-Math.abs(x0 - 0.004) / 0.0045) * smooth((0.37 - y0) / 0.05));
+  // La ancha se pliega en tres a lo ancho; las otras, al medio.
+  const fv = smooth((H - 0.05 - y0) / 0.05);
+  const foldV = W > 0.45
+    ? 0.7 * (Math.exp(-Math.abs(x0 - W / 6 - 0.003) / 0.0045) + Math.exp(-Math.abs(x0 + W / 6 - 0.002) / 0.0045))
+    : 0.8 * Math.exp(-Math.abs(x0 - 0.004) / 0.0045);
+  wr -= s * 0.0029 * (Math.exp(-Math.abs(y0 - H * 0.488) / 0.0045) * (0.6 + 0.4 * fbm3(x0 / 0.05, 0, 4, 2, 9)) + foldV * fv);
   wr *= fade * (1 - 0.55 * smooth((y0 - (H - HEM - 0.02)) / 0.02)); // el dobladillo es más rígido
   // Tirones de las asas: lomos que bajan abriéndose desde cada arranque.
   const up = smooth((v - 0.3) / 0.6);
   const fan = HX * (1 + 0.32 * (1 - v));
-  const ridge = 0.003 * up * (Math.exp(-(((ax - fan) / 0.017) ** 2)) - 0.55 * Math.exp(-((ax / 0.04) ** 2)) * (1 - smooth((v - 0.9) / 0.1)));
+  const ridge = 0.0046 * amp * up * (Math.exp(-(((ax - fan) / 0.017) ** 2)) - 0.55 * Math.exp(-((ax / (HX * 0.6)) ** 2)) * (1 - smooth((v - 0.9) / 0.1)));
   // Dobladillo: doble tela arriba del hilván y surco donde la puntada hunde.
   const hy = y0 - (H - HEM);
   const hem = 0.00055 * smooth(hy / 0.0016 + 0.5) - 0.0004 * Math.exp(-((hy / 0.001) ** 2));
@@ -91,7 +118,7 @@ function surf(x0: number, y0: number, s: number, out: THREE.Vector3, info?: { ca
   if (info) info.cav = wr + ridge; // relieve de arruga (m): negativo = valle
   const z = Math.max(0.00035, 0.0005 + RIM_H * rim + belly + wr + ridge + hem * fade);
   // La boca cuelga entre las asas y cae hacia las puntas.
-  const sag = -0.0035 * Math.exp(-((x0 / 0.036) ** 2)) - 0.007 * smooth((ax - HX - 0.014) / (W / 2 - HX - 0.014));
+  const sag = -0.0035 * Math.exp(-((x0 / (HX * 0.55)) ** 2)) - 0.007 * smooth((ax - HX - 0.014) / (W / 2 - HX - 0.014));
   // Nada de tela es un plano ni un rectángulo perfecto: el conjunto se alabea
   // y los cantos ondulan apenas (igual en los dos paños: la costura no se abre).
   const sx = Math.sign(x0);
@@ -141,7 +168,8 @@ function gridGeo(pos: number[], uv: number[], cols: number, rows: number, flip: 
 }
 
 /** Un paño: cara de afuera (imprimible) y cara de adentro + labio. */
-function buildPanel(s: number, yOff: number): { outer: THREE.BufferGeometry; inner: THREE.BufferGeometry } {
+function buildPanel(sp: Spec, s: number, yOff: number): { outer: THREE.BufferGeometry; inner: THREE.BufferGeometry } {
+  const { W, H } = sp;
   const xs = ticks(W, 0.0042, [0, W]).map((x) => x - W / 2);
   const ys = ticks(H, 0.0042, [0, H - HEM, H]);
   const cols = xs.length;
@@ -155,7 +183,7 @@ function buildPanel(s: number, yOff: number): { outer: THREE.BufferGeometry; inn
   const p = new THREE.Vector3();
   for (const y0 of ys) {
     for (const x0 of xs) {
-      const zi = surf(x0, y0, s, p, info);
+      const zi = surf(sp, x0, y0, s, p, info);
       po.push(p.x, p.y + yOff, p.z);
       // Oclusión horneada en color de vértice: con luz de estudio muy pareja
       // los pliegues casi no se leían. Valles más oscuros, lomos apenas más
@@ -163,14 +191,14 @@ function buildPanel(s: number, yOff: number): { outer: THREE.BufferGeometry; inn
       const d = Math.min(W / 2 - Math.abs(x0), y0);
       const hy = y0 - (H - HEM);
       const k =
-        (1 - 0.2 * smooth(-info.cav / 0.0055) + 0.03 * smooth(info.cav / 0.006)) *
+        (1 - 0.2 * smooth(-info.cav / 0.011) + 0.03 * smooth(info.cav / 0.008)) *
         (1 - 0.07 * (1 - smooth(d / 0.012))) *
         (1 - 0.07 * Math.exp(-(((hy + 0.0025) / 0.003) ** 2)));
       ao.push(k, k, k);
       pi.push(p.x, p.y + yOff, zi);
       uv.push(x0, y0);
       // Desde atrás, +x queda a la izquierda del que mira: u se invierte.
-      art.push(0.5 + (s * x0) / AREA_W, 0.5 + (y0 - AREA_CY) / AREA_H);
+      art.push(0.5 + (s * x0) / sp.AW, 0.5 + (y0 - sp.ACY) / sp.AH);
     }
   }
   const outer = gridGeo(po, uv, cols, rows, s < 0, art, ao);
@@ -219,12 +247,12 @@ function stitchRow(pts: THREE.Vector3[], flat: boolean): THREE.BufferGeometry {
 }
 
 /** Polilínea apoyada en la cara de afuera del paño `s`, entre dos puntos de tela. */
-function onCloth(s: number, yOff: number, x1: number, y1: number, x2: number, y2: number): THREE.Vector3[] {
+function onCloth(sp: Spec, s: number, yOff: number, x1: number, y1: number, x2: number, y2: number): THREE.Vector3[] {
   const n = Math.max(4, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 0.004));
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= n; i++) {
     const p = new THREE.Vector3();
-    surf(x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n, s, p);
+    surf(sp, x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n, s, p);
     p.y += yOff;
     p.z += s * 0.00012;
     pts.push(p);
@@ -234,20 +262,21 @@ function onCloth(s: number, yOff: number, x1: number, y1: number, x2: number, y2
 
 /** Un asa: cinta chata (sección de estadio) que sale de adentro del
  *  dobladillo y hace un arco. Devuelve también sus cuatro pespuntes. */
-function buildHandle(s: number, yOff: number, drop: number): { strap: THREE.BufferGeometry; stitches: THREE.BufferGeometry[] } {
+function buildHandle(sp: Spec, s: number, yOff: number, drop: number): { strap: THREE.BufferGeometry; stitches: THREE.BufferGeometry[] } {
+  const { H, HX } = sp;
   const p = new THREE.Vector3();
   const r = STRAP_T / 2;
   const pts: THREE.Vector3[] = [];
   // Tramo cosido: pegado a la cara interna del paño.
   const sewn = (x: number, y0: number, extra = 0) => {
-    const zi = surf(x, y0, s, p);
+    const zi = surf(sp, x, y0, s, p);
     return new THREE.Vector3(p.x, p.y + yOff, zi - s * (r + 0.0003 + extra));
   };
   // La bolsa cuelga de un gancho invisible: las dos tiras de cada asa suben
   // tensas, convergen y pasan de plano por arriba de una clavija (eje Z). Una
   // cinta no dobla de canto, así que en la subida gira un cuarto de vuelta.
   const arch: THREE.Vector3[] = [];
-  const top = surf(HX, H, s, p);
+  const top = surf(sp, HX, H, s, p);
   const yTop = p.y + yOff;
   const zBase = top - s * r;
   const zPeg = s * (STRAP_W / 2 + 0.0007); // las dos asas, una al lado de la otra
@@ -332,9 +361,9 @@ function buildHandle(s: number, yOff: number, drop: number): { strap: THREE.Buff
 
 /** Etiqueta tejida doblada, cosida en la costura lateral: el detalle chico
  *  que tienen las totes de marca. */
-function buildTag(yOff: number): THREE.BufferGeometry {
+function buildTag(sp: Spec, yOff: number): THREE.BufferGeometry {
   const p = new THREE.Vector3();
-  surf(W / 2, TAG_Y, 1, p);
+  surf(sp, sp.W / 2, TAG_Y, 1, p);
   const g = roundedBox(0.013, 0.021, 0.0015, 0.0006, 3);
   g.rotateZ(-0.045);
   g.rotateY(-0.22);
@@ -352,13 +381,16 @@ function tagColor(body: string): string {
  *  para que de cerca se lea el tejido. */
 function flatWeave(mat: THREE.MeshPhysicalMaterial): void {
   mat.map = null;
-  mat.normalScale.setScalar(0.85); // el tile del relieve también se repetía a la vista
+  mat.normalScale.setScalar(1.05); // el tile del relieve también se repetía a la vista
 }
 
 // ---- zonas y vistas ----
 
-function guide(ctx: CanvasRenderingContext2D, w: number, h: number): void {
-  const px = w / (AREA_W * 100); // px por cm
+const guideFor = (sp: Spec) => (ctx: CanvasRenderingContext2D, w: number, h: number): void => {
+  const px = w / (sp.AW * 100); // px por cm
+  const cx = w / 2;
+  const top = (sp.ACY + sp.AH / 2) * 100; // cm desde el fondo hasta el tope de la zona
+  const Y = (cm: number) => (top - cm) * px; // cm desde el fondo → px del lienzo
   ctx.save();
   ctx.lineWidth = Math.max(1.5, w / 700);
   // Borde de la zona de estampa.
@@ -369,48 +401,91 @@ function guide(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   ctx.setLineDash([w / 90, w / 130]);
   ctx.strokeStyle = 'rgba(51, 255, 136, .85)';
   ctx.strokeRect(m, m, w - m * 2, h - m * 2);
-  // Eje central y arranque de las asas (quedan arriba de la zona).
+  // Eje central y marca de doblado (la bolsa viene plegada al medio).
   ctx.setLineDash([w / 200, w / 110]);
   ctx.strokeStyle = 'rgba(255, 255, 255, .35)';
   ctx.beginPath();
-  ctx.moveTo(w / 2, 0);
-  ctx.lineTo(w / 2, h);
+  ctx.moveTo(cx, 0);
+  ctx.lineTo(cx, h);
+  ctx.moveTo(0, Y(sp.H * 48.8));
+  ctx.lineTo(w, Y(sp.H * 48.8));
   ctx.stroke();
+  // Dónde caen las asas (arrancan arriba de la zona): dos muescas por cinta.
   ctx.setLineDash([]);
   ctx.strokeStyle = 'rgba(34, 211, 238, .7)';
   for (const sgn of [-1, 1]) {
-    const cx = w / 2 + sgn * HX * 100 * px;
+    const hx = cx + sgn * sp.HX * 100 * px;
     const hw = (STRAP_W * 100 * px) / 2;
     ctx.beginPath();
-    ctx.moveTo(cx - hw, 0);
-    ctx.lineTo(cx - hw, 0.5 * px);
-    ctx.moveTo(cx + hw, 0);
-    ctx.lineTo(cx + hw, 0.5 * px);
+    ctx.moveTo(hx - hw, 0);
+    ctx.lineTo(hx - hw, 0.6 * px);
+    ctx.moveTo(hx + hw, 0);
+    ctx.lineTo(hx + hw, 0.6 * px);
     ctx.stroke();
   }
+  // Medida, chiquita, abajo a la izquierda.
+  ctx.fillStyle = 'rgba(255, 255, 255, .5)';
+  ctx.font = `${Math.round(0.62 * px)}px system-ui, sans-serif`;
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(`Bolsa ${Math.round(sp.W * 100)} × ${Math.round(sp.H * 100)} cm · zona ${Math.round(sp.AW * 100)} × ${Math.round(sp.AH * 100)} cm`, m + 0.3 * px, h - m - 0.25 * px);
   ctx.restore();
+};
+
+function areasFor(o: Record<string, OptionValue>): PrintArea[] {
+  const sp = specOf(o);
+  const cm = { w: Math.round(sp.AW * 1000) / 10, h: Math.round(sp.AH * 1000) / 10 };
+  const k = 2048 / Math.max(cm.w, cm.h);
+  // Subzonas en cm desde la esquina superior izquierda de la zona.
+  const sq = Math.min(cm.w, cm.h) - 6; // cuadrado central con aire
+  const logoW = Math.min(12, cm.w * 0.4);
+  const cornerW = Math.min(8, cm.w * 0.3);
+  const hx = sp.HX * 100;
+  const items = [
+    { id: 'center', label: 'Centro', x: (cm.w - sq) / 2, y: (cm.h - sq) / 2, w: sq, h: sq },
+    { id: 'top', label: 'Logo arriba', x: (cm.w - logoW) / 2, y: 2, w: logoW, h: logoW * 0.7 },
+    { id: 'bottom', label: 'Franja inferior', x: 2, y: cm.h - 2 - 6, w: cm.w - 4, h: 6 },
+    { id: 'corner', label: 'Esquina inferior', x: cm.w - 2.5 - cornerW, y: cm.h - 2.5 - cornerW * 0.75, w: cornerW, h: cornerW * 0.75 },
+    { id: 'full', label: 'Completa', x: 1.5, y: 1.5, w: cm.w - 3, h: cm.h - 3 },
+  ];
+  // En la ancha entra una composición apaisada y dos mitades.
+  if (cm.w > cm.h) {
+    items.splice(1, 0,
+      { id: 'left', label: 'Mitad izquierda', x: 2, y: 3, w: cm.w / 2 - 3.5, h: cm.h - 6 },
+      { id: 'right', label: 'Mitad derecha', x: cm.w / 2 + 1.5, y: 3, w: cm.w / 2 - 3.5, h: cm.h - 6 },
+      // De asa a asa: en las angostas coincidiría con "Logo arriba".
+      { id: 'between', label: 'Entre asas', x: cm.w / 2 - hx, y: 1.5, w: hx * 2, h: 9 },
+    );
+  }
+  const placements = placementsCm(cm, items);
+  const foldY = (sp.ACY + sp.AH / 2 - sp.H * 0.488) / sp.AH;
+  const guides: GuideLine[] = [
+    { id: 'axis', label: 'Eje central', axis: 'x', pos: 0.5 },
+    { id: 'handle-l', label: 'Asa izquierda', axis: 'x', pos: 0.5 - sp.HX / sp.AW },
+    { id: 'handle-r', label: 'Asa derecha', axis: 'x', pos: 0.5 + sp.HX / sp.AW },
+    { id: 'fold', label: 'Marca de doblado', axis: 'y', pos: foldY },
+  ];
+  const drawGuide = guideFor(sp);
+  const mk = (id: string, label: string): PrintArea => ({
+    id,
+    label,
+    width: Math.round(cm.w * k),
+    height: Math.round(cm.h * k),
+    physicalCm: cm,
+    drawGuide,
+    placements,
+    guides,
+  });
+  return [mk('front', 'Frente'), mk('back', 'Espalda')];
 }
 
-const area = (id: string, label: string): PrintArea => ({
-  id,
-  label,
-  width: Math.round((2048 * AREA_W) / AREA_H),
-  height: 2048,
-  physicalCm: { w: AREA_W * 100, h: AREA_H * 100 },
-  drawGuide: guide,
-  placements: placementsCm({ w: AREA_W * 100, h: AREA_H * 100 }, [
-    { id: 'center', label: 'Centro', x: 4, y: 5, w: 20, h: 20 },
-    { id: 'top', label: 'Logo arriba', x: 9, y: 2.5, w: 10, h: 8 },
-    { id: 'corner', label: 'Esquina inferior', x: 17, y: 21, w: 8, h: 6 },
-    { id: 'full', label: 'Completa', x: 1.5, y: 1.5, w: 25, h: 27 },
-  ]),
-});
-
 function viewsFor(o: Record<string, OptionValue>): CameraView[] {
+  const sp = specOf(o);
+  const { W, H, HX } = sp;
   const drop = dropOf(o);
   const total = H + drop;
-  // Encuadre al 78 % del alto con fov 35° (0,63 de alto visible por metro).
-  const dist = total / 0.63 / 0.86;
+  // Encuadre al 78 % del alto con fov 35° (0,63 de alto visible por metro);
+  // la bolsa ancha manda por el ancho (cuadro 3:2).
+  const dist = Math.max(total, W * 1.22) / 0.63 / 0.86;
   const orbit = (id: string, label: string, az: number, el: number, k = 1): CameraView => {
     const a = THREE.MathUtils.degToRad(az);
     const e = THREE.MathUtils.degToRad(el);
@@ -420,29 +495,41 @@ function viewsFor(o: Record<string, OptionValue>): CameraView[] {
   // Detalle: el arranque derecho del asa, con el dobladillo y el cajón cosido.
   const ty = total / 2 - drop - 0.012;
   return [
-    orbit('three-quarter', 'Tres cuartos', 30, 13),
+    orbit('three-quarter', 'Tres cuartos', 24, 9, 0.96),
     orbit('front', 'Frente', 0, 2, 0.98),
     orbit('back', 'Espalda', 180 - 26, 8),
     { id: 'detail', label: 'Detalle del asa', position: [HX + 0.12, ty + 0.13, 0.27], target: [HX - 0.012, ty + 0.004, 0.006], fov: 30 },
   ];
 }
 
-const DEFAULTS: Record<string, OptionValue> = { handles: 'long' };
-const NATURAL = '#e7dcc4';
+const DEFAULTS: Record<string, OptionValue> = { size: DEFAULT_SIZE, handles: 'long' };
+const NATURAL = '#e4dccb'; // crudo: menos amarillo que la lona teñida
 
 const def: ProductDef = {
   id: 'tote',
   name: 'Bolsa tote',
   category: 'accesorios',
-  description: 'Tote de lona de algodón 38 × 42 cm con asas largas y costuras a la vista.',
+  description: 'Tote de lona de algodón en tres medidas (30 × 35, 35 × 40 y 50 × 40 cm), con asas y costuras a la vista.',
   order: 30,
   icon:
     '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M10 19h28l-1.5 23h-25z"/><path d="M18 19v-6a6 6 0 0 1 12 0v6"/>' +
     '<path d="M10.4 23.5h27.2" stroke-dasharray="2 2.4" stroke-width="1.4"/></svg>',
   placement: 'floating',
-  printAreas: [area('front', 'Frente'), area('back', 'Espalda')],
+  printAreas: areasFor(DEFAULTS),
+  areasFor,
   options: [
+    {
+      id: 'size',
+      label: 'Medida (ancho × alto)',
+      type: 'select',
+      default: DEFAULT_SIZE,
+      choices: [
+        { value: '30x35', label: '30 × 35 cm' },
+        { value: '35x40', label: '35 × 40 cm' },
+        { value: '50x40', label: '50 × 40 cm (ancha)' },
+      ],
+    },
     {
       id: 'bodyColor',
       label: 'Color de la lona',
@@ -491,6 +578,8 @@ const def: ProductDef = {
 
   build(ctx) {
     const root = new THREE.Group();
+    const sp = specOf(ctx.options);
+    const { W, H, HX } = sp;
     const drop = dropOf(ctx.options);
     const yOff = -(H + drop) / 2; // el conjunto queda centrado en y = 0
     const bodyColor = String(ctx.options.bodyColor ?? NATURAL);
@@ -507,7 +596,7 @@ const def: ProductDef = {
     const straps: THREE.BufferGeometry[] = [];
     const inners: THREE.BufferGeometry[] = [];
     for (const [s, id] of [[1, 'front'], [-1, 'back']] as [number, string][]) {
-      const panel = buildPanel(s, yOff);
+      const panel = buildPanel(sp, s, yOff);
       const mat = ctx.kit.printable('canvas', ctx.art[id], { color: bodyColor, finish, detailScale: WEAVE });
       mat.vertexColors = true;
       printed.push(mat);
@@ -515,19 +604,19 @@ const def: ProductDef = {
       root.add(new THREE.Mesh(panel.outer, mat));
       inners.push(panel.inner);
 
-      const h = buildHandle(s, yOff, drop);
+      const h = buildHandle(sp, s, yOff, drop);
       straps.push(h.strap);
       stitches.push(...h.stitches);
 
       // Hilván del dobladillo, de costura a costura.
-      stitches.push(stitchRow(onCloth(s, yOff, -W / 2 + 0.007, H - HEM, W / 2 - 0.007, H - HEM), true));
+      stitches.push(stitchRow(onCloth(sp, s, yOff, -W / 2 + 0.007, H - HEM, W / 2 - 0.007, H - HEM), true));
       // Cajón con cruz donde el asa va cosida por dentro.
       for (const sx of [-1, 1]) {
         const x1 = sx * HX - STRAP_W / 2 + 0.003;
         const x2 = sx * HX + STRAP_W / 2 - 0.003;
         const y1 = H - HEM + 0.0045;
         const y2 = H - 0.0045;
-        const line = (ax: number, ay: number, bx: number, by: number) => stitches.push(stitchRow(onCloth(s, yOff, ax, ay, bx, by), true));
+        const line = (ax: number, ay: number, bx: number, by: number) => stitches.push(stitchRow(onCloth(sp, s, yOff, ax, ay, bx, by), true));
         line(x1, y1, x2, y1);
         line(x1, y2, x2, y2);
         line(x1, y1, x1, y2);
@@ -552,14 +641,14 @@ const def: ProductDef = {
 
     const tagMat = ctx.kit.surface('cotton', { color: tagColor(bodyColor), detailScale: 150, roughness: 0.7 });
     tagMat.map = null;
-    if (ctx.options.tag !== false) root.add(new THREE.Mesh(buildTag(yOff), tagMat));
+    if (ctx.options.tag !== false) root.add(new THREE.Mesh(buildTag(sp, yOff), tagMat));
 
     setShadows(root);
 
     return {
       object: root,
       setOption(id, value) {
-        // Colores en vivo; el largo de las asas y la técnica reconstruyen.
+        // Colores en vivo; la medida, el largo de las asas y la técnica reconstruyen.
         if (id === 'bodyColor') {
           for (const m of printed) ctx.kit.setColor(m, String(value));
           ctx.kit.setColor(inside, String(value));

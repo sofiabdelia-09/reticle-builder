@@ -118,11 +118,19 @@ export interface MaterialKit {
 
 export type OptionValue = string | number | boolean;
 
-export type ProductOption =
-  | { id: string; label: string; type: 'color'; default: string; swatches?: string[] }
-  | { id: string; label: string; type: 'select'; default: string; choices: { value: string; label: string }[] }
-  | { id: string; label: string; type: 'range'; default: number; min: number; max: number; step: number }
-  | { id: string; label: string; type: 'toggle'; default: boolean };
+/** Opcional en cualquier opción: si devuelve false, el control se oculta
+ *  (p. ej. el diámetro sólo con la forma redonda). El valor se conserva. */
+interface OptionVisibility {
+  showWhen?: (options: Record<string, OptionValue>) => boolean;
+}
+
+export type ProductOption = OptionVisibility &
+  (
+    | { id: string; label: string; type: 'color'; default: string; swatches?: string[] }
+    | { id: string; label: string; type: 'select'; default: string; choices: { value: string; label: string }[] }
+    | { id: string; label: string; type: 'range'; default: number; min: number; max: number; step: number }
+    | { id: string; label: string; type: 'toggle'; default: boolean }
+  );
 
 export interface CameraView {
   id: string; // 'front', 'three-quarter', 'back', 'detail', 'top'…

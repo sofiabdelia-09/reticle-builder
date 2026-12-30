@@ -2344,7 +2344,14 @@ export function createStudio(init: StudioInit): StudioEngine {
         castDirty = true;
         refreshPickIndex();
       } else {
-        build(); // la cámara no se toca
+        build();
+        // La cámara no se toca, salvo que las vistas dependan de las opciones
+        // (otra pose, otro tamaño) y el usuario no la haya movido: ahí se
+        // re-encuadra, igual que hace `setProduct` con el mismo producto.
+        if (def.viewsFor && viewPristine && currentView) {
+          const v = resolveView(currentView);
+          if (v) goTo(poseFor(v), false);
+        }
       }
       invalidate();
     },

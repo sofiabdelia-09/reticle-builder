@@ -37,7 +37,7 @@ Arma planchas para impresión DTF acomodando los diseños en el menor espacio po
 ### 👕 Estudio de Mockups 3D (`#/mockup`)
 Mockups de producto sobre modelos 3D generados en código, listos para vestir con tu diseño.
 
-- **Productos:** remera, buzo, gorra, taza, botella, lata, póster, almohadón, tote, mousepad, funda, celular, laptop, cuaderno, tarjetas y caja, con colores, materiales y variantes por producto.
+- **Productos:** remera, buzo canguro, buzo cuello redondo, gorra, tote (30 × 35, 35 × 40 y 50 × 40 cm), bolsa para vino, mochila con cordón, neceser, saquito de lienzo, mousepad (rectangular o redondo), funda, taza, almohadón, póster, botella, lata, celular, laptop, cuaderno, tarjetas y caja, con colores, materiales y variantes por producto.
 - **Diseño:** subí, arrastrá o pegá tu imagen; editor de capas (imagen, texto, formas) por zona imprimible, y arrastre del arte directo sobre el modelo.
 - **Escena:** vistas predefinidas, órbita libre, auto-rotación y varios fondos e iluminaciones.
 - **Exportar:** PNG/JPG/WebP en varios tamaños (con fondo transparente), pack de vistas en zip, video giratorio y sólo el diseño.

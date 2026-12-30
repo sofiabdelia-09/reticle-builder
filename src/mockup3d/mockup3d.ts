@@ -118,7 +118,7 @@ const CATEGORY_LABEL: Record<ProductDef['category'], string> = {
   dispositivos: 'Dispositivos',
   accesorios: 'Accesorios',
 };
-const CATEGORY_ORDER: ProductDef['category'][] = ['indumentaria', 'hogar', 'accesorios', 'papeleria', 'packaging', 'dispositivos'];
+const CATEGORY_ORDER: ProductDef['category'][] = ['indumentaria', 'accesorios', 'hogar', 'papeleria', 'packaging', 'dispositivos'];
 
 interface SizePreset {
   id: string;
@@ -1131,6 +1131,7 @@ function start(app: HTMLElement, restart: () => void): () => void {
       console.error('[mockup3d] falló una opción', err);
       toast('No se pudo aplicar esa opción.', 'error');
     }
+    if (o.type !== 'color') syncOptionVisibility();
     if (o.type === 'color' && o === def.options.find((x) => x.type === 'color')) {
       editor.setSurfaceColor(String(value));
       // Un ejemplo de tinta oscura sobre producto oscuro no se ve: se cambia.
@@ -1470,7 +1471,12 @@ function start(app: HTMLElement, restart: () => void): () => void {
 
     if (def.options.length) {
       const g = group('Opciones', pane);
-      for (const o of def.options) g.appendChild(optionControl(o));
+      for (const o of def.options) {
+        const c = optionControl(o);
+        c.dataset.opt = o.id;
+        g.appendChild(c);
+      }
+      syncOptionVisibility();
       const reset = btn('m3-link', 'Restablecer opciones', 'Volver a las opciones de fábrica de este producto');
       reset.addEventListener('click', () => {
         delete session.options[def.id];
@@ -1484,6 +1490,22 @@ function start(app: HTMLElement, restart: () => void): () => void {
     z.appendChild(areaInfoEl);
     z.appendChild(el('p', 'm3-hint', 'Medidas reales de impresión. El diseño se exporta a ese tamaño de lienzo.'));
     buildAreaInfo();
+  }
+
+  /** Oculta los controles que no aplican a la combinación actual (`showWhen`). */
+  function syncOptionVisibility(): void {
+    for (const o of def.options) {
+      if (!o.showWhen) continue;
+      const c = panes.product.querySelector<HTMLElement>(`[data-opt="${o.id}"]`);
+      if (!c) continue;
+      let show = true;
+      try {
+        show = o.showWhen(options);
+      } catch {
+        /* ante la duda, se muestra */
+      }
+      c.hidden = !show;
+    }
   }
 
   function optionControl(o: ProductOption): HTMLElement {

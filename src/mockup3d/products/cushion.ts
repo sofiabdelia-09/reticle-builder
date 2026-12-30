@@ -311,7 +311,7 @@ const def: ProductDef = {
   name: 'Almohadón',
   category: 'hogar',
   description: 'Almohadón mullido con funda estampable de los dos lados y vivo opcional.',
-  order: 60,
+  order: 25,
   icon:
     '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
     '<path d="M7 7c6 2.4 28 2.4 34 0-2.4 6-2.4 28 0 34-6-2.4-28-2.4-34 0 2.4-6 2.4-28 0-34z"/>' +

@@ -95,7 +95,7 @@ Limitaciones honestas: es un "sándwich" simétrico. No modela aberturas (cuello
 |---|---|---|
 | Remera, musculosa | `cotton` | `ink` (DTG/sublimado) o `vinyl` (DTF) |
 | Buzo, hoodie | `fleece` | `ink` / `vinyl` |
-| Tote, gorra, almohadón | `canvas` | `ink` |
+| Tote, bolsa para vino, mochila con cordón, neceser, saquito, gorra, almohadón | `canvas` | `ink` / `vinyl` |
 | Mousepad | `neoprene` | `ink` |
 | Taza | `ceramic` | `gloss` |
 | Póster, tarjeta, libro | `matte-paper` / `glossy-paper` | `ink` / `gloss` |
@@ -128,6 +128,10 @@ Mínimo 3; ideal 4–5: una "hero" en tres cuartos (la primera), frente, dorso s
 ## Opciones
 
 `color` (con `swatches`), `select`, `range`, `toggle`. En `build` leelas de `ctx.options`.
+
+Cualquier opción admite **`showWhen: (options) => boolean`**: si da `false`, el control se oculta en la pestaña Producto (el valor se conserva). Usalo para opciones que sólo aplican a una variante: el diámetro del mousepad redondo, el color del cosido si hay cosido, la cápsula si va la botella.
+
+Si las vistas dependen de una opción (`viewsFor`: otra pose, otro tamaño), el motor re-encuadra solo al reconstruir mientras el usuario no haya movido la cámara. Dejá aire: en la app el visor es casi cuadrado y lleva HUD encima, así que una vista que llena el 95 % en 3:2 sale cortada.
 
 `setOption(id, value)` devuelve **`true`** si aplicó el cambio en vivo (colores con `kit.setColor`: instantáneo, sin parpadeo) y **`false`** si hay que reconstruir (cambia geometría: el motor llama a `build` de nuevo y conserva la cámara). Regla: colores en vivo, todo lo demás reconstruye.
 
