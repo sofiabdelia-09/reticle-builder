@@ -53,6 +53,10 @@
   color: transparent;
 }
 
+.sh-title-short {
+  display: none;
+}
+
 .sh-actions {
   flex: none;
   display: flex;
@@ -161,6 +165,18 @@
 
   .sh-title {
     font-size: 0.86rem;
+  }
+
+  .sh-title-full {
+    display: none;
+  }
+
+  .sh-title-short {
+    display: inline;
+  }
+
+  .sh-bar-left {
+    flex: 1 1 0;
   }
 
   .sh-actions {

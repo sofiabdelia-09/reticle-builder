@@ -72,7 +72,10 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   // ---- barra ----
   const bar = el('header', 'sh-bar');
   const left = el('div', 'sh-bar-left');
-  const title = el('h1', 'sh-title', tool.name);
+  // En el celular se muestra el nombre corto: el largo no entra con las acciones.
+  const title = el('h1', 'sh-title');
+  title.setAttribute('aria-label', tool.name);
+  title.append(el('span', 'sh-title-full', tool.name), el('span', 'sh-title-short', tool.shortName));
   left.append(title);
 
   const right = el('div', 'sh-actions');

@@ -138,14 +138,6 @@
 }
 
 /* ---------- panel ---------- */
-/* Las pestañas quedan a la vista al bajar por el panel. */
-.sh-panel-scroll > .ui-tabs > .ui-tablist {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
-}
-
 .rt-has-error::before {
   content: "";
   position: absolute;
