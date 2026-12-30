@@ -225,8 +225,8 @@ export function createFontPanel(root: HTMLElement, host: PanelHost): FontPanel {
     const file = el('p', 'fn-file', g.fileName);
     file.title = g.fileName;
     const drawing = group('Dibujo', [file]);
-    if (report.level === 'error') drawing.body.append(hint('Así no va a la fuente: no tiene ninguna forma con relleno.', 'error'));
-    for (const text of report.issues) drawing.body.append(hint(text, report.level === 'error' ? 'error' : 'warn'));
+    const kind = report.level === 'error' ? 'error' : 'warn';
+    for (const text of report.issues) drawing.body.append(hint(text, kind));
     if (g.auto) drawing.body.append(hint('No reconocí el nombre del archivo, así que quedó en un código de uso privado. Si es una letra o un signo, escribilo acá abajo.'));
     const actions = el('div', 'ui-btn-row');
     actions.append(

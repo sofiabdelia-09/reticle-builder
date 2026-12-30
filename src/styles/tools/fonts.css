@@ -427,7 +427,7 @@
   }
 
   .fn-sample {
-    max-height: 30dvh;
+    overflow: visible;
   }
 
   .fn-map-bar {

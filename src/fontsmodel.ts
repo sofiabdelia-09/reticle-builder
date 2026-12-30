@@ -200,7 +200,10 @@ export function inspectFont(state: FontState): Inspection {
     const blankSpace = canExport && !g.parsed!.cmds.length; // un espacio vacío está bien
     const issues = v.issues
       .filter((i) => !blankSpace || (i.code !== 'empty' && i.code !== 'no-viewbox' && i.code !== 'canvas-height'))
-      .map((i) => (i.code === 'canvas-height' || i.code === 'no-viewbox' ? heightNotes.get(g.id) ?? i.message : i.message));
+      .map((i) => {
+        if (i.code === 'empty') return 'No tiene ninguna forma con relleno: así no va a la fuente.';
+        return i.code === 'canvas-height' || i.code === 'no-viewbox' ? heightNotes.get(g.id) ?? i.message : i.message;
+      });
     reports.set(g.id, { level: canExport ? (issues.length ? 'warn' : 'ok') : 'error', issues });
   }
 
