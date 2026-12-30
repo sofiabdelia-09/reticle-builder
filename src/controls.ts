@@ -129,7 +129,7 @@ const STEPS: StepDef[] = [
     icon: 'file',
     side: 'left',
     groups: [
-      { title: 'Empezá con una plantilla', fields: [{ kind: 'presets' }] },
+      { title: 'Plantillas', fields: [{ kind: 'presets' }] },
       {
         title: 'Página',
         step: 1,
