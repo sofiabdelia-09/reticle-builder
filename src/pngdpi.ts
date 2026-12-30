@@ -12,8 +12,9 @@ const CRC_TABLE = (() => {
   return t;
 })();
 
-export function crc32(bytes: Uint8Array): number {
-  let c = 0xffffffff;
+// Para datos que llegan de a partes, `prev` es el CRC de lo anterior.
+export function crc32(bytes: Uint8Array, prev = 0): number {
+  let c = ~prev;
   for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
@@ -58,4 +59,15 @@ export function readPngDpi(png: Uint8Array): number | null {
     pos += 12 + len;
   }
   return null;
+}
+
+export type DpiLevel = 'bien' | 'justo' | 'mal';
+
+// Semáforo de resolución para un lado de la imagen: `px` píxeles impresos en
+// `cm` centímetros. `maxCm` es lo más grande que conviene imprimirlo (300 DPI).
+// Se clasifica con los DPI redondeados, que son los que ve el usuario.
+export function dpiLevel(px: number, cm: number): { level: DpiLevel; dpi: number; maxCm: number } {
+  const dpi = cm > 0 ? Math.round((px * 2.54) / cm) : 0;
+  const level = dpi >= 250 ? 'bien' : dpi >= 150 ? 'justo' : 'mal';
+  return { level, dpi, maxCm: Math.floor(((px * 2.54) / 300) * 10 + 1e-6) / 10 };
 }
