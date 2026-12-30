@@ -504,6 +504,40 @@ await test('.ase con grupo y nombres, releído en big-endian', async () => {
   assert.deepEqual(two.map((b) => b.name), ['A', undefined, 'Paleta', '#FFFFFF', undefined]);
 });
 
+await test('.ase: los nombres que puso la persona llegan tal cual, del guardado al archivo', async () => {
+  const st = memory();
+  const store = createPaletteStore(st);
+  store.renamePalette(store.active().id, 'Remeras Otoño ’26');
+  store.addColors([{ hex: '#1ABC9C' }, { hex: '#C0392B' }, { hex: '#222222' }]);
+  store.renameColor(0, 'Verde Ñandú');
+  store.renameColor(1, 'Rojo DTF 100 %');
+  // se relee lo guardado, como al recargar la página
+  const saved = createPaletteStore(st);
+  const blob = exp.paletteToAse(saved.active());
+  const bytes = Buffer.from(await blob.arrayBuffer());
+  /** Largo (con el null final) + UTF-16BE + null: como va escrito en el bloque. */
+  const field = (text: string): Buffer => {
+    const out = Buffer.alloc(2 + (text.length + 1) * 2);
+    out.writeUInt16BE(text.length + 1, 0);
+    for (let i = 0; i < text.length; i++) out.writeUInt16BE(text.charCodeAt(i), 2 + i * 2);
+    return out;
+  };
+  for (const name of ['Remeras Otoño ’26', 'Verde Ñandú', 'Rojo DTF 100 %']) {
+    assert.ok(bytes.includes(field(name)), `falta "${name}" en los bytes`);
+  }
+  assert.ok(!bytes.includes(field('#1ABC9C')), 'el HEX no reemplaza al nombre');
+  // grupo = paleta; sin nombre propio, el color va con su HEX
+  const blocks = await readAse(blob);
+  assert.deepEqual(blocks.map((b) => [b.type, b.name]), [
+    [0xc001, 'Remeras Otoño ’26'], [1, 'Verde Ñandú'], [1, 'Rojo DTF 100 %'], [1, '#222222'], [0xc002, undefined],
+  ]);
+  // las demás salidas
+  assert.ok(exp.paletteToCss(saved.active()).includes('--verde-nandu: #1ABC9C;'));
+  assert.equal(JSON.parse(exp.paletteToJson(saved.active())).colors[0].name, 'Verde Ñandú');
+  const svg = exp.paletteToSvg(saved.active());
+  assert.ok(svg.includes('>Verde Ñandú</text>') && svg.includes('>Remeras Otoño ’26</text>'));
+});
+
 await test('buildAseBlob: mismos bytes que siempre', async () => {
   const hex = Buffer.from(await buildAseBlob(['#ff0000']).arrayBuffer()).toString('hex');
   assert.equal(
@@ -570,6 +604,12 @@ await test('modelo: casi iguales, pares confundidos, claves y grupos .ase', () =
     { id: '3', name: 'B', colors: [{ hex: '#EE0000', name: 'Rojo' }] },
   ]);
   assert.deepEqual(groups.map((g) => [g.name, g.colors[0].name]), [['A', 'Rojo'], ['B', 'Rojo 2']]);
+  // el desempate no le cambia el nombre a uno que ya era único
+  const clash = ui.aseGroups([
+    { id: '1', name: 'A', colors: [{ hex: '#FF0000', name: 'Rojo' }, { hex: '#FE0000', name: 'Rojo' }] },
+    { id: '2', name: 'B', colors: [{ hex: '#EE0000', name: 'Rojo 2' }] },
+  ]);
+  assert.deepEqual(clash.map((g) => g.colors.map((c) => c.name)), [['Rojo', 'Rojo 3'], ['Rojo 2']]);
 });
 
 console.log(`\n${passed} bien, ${failed} con fallas`);

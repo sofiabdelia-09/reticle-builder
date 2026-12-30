@@ -18,6 +18,7 @@ import {
 import { type ParsedColor, parseColor } from './colorparse.ts';
 import { type OKLCH, deltaE, oklchToRgb, rgbToOklch } from './colorspaces.ts';
 import { type ColorVision, simulateColorVision } from './colorvision.ts';
+import { uniqueNames } from './paletteexport.ts';
 import type { Palette } from './palettestore.ts';
 
 export interface ColorModel {
@@ -116,18 +117,13 @@ export function confusedPairs(colors: readonly string[], type: ColorVision): Arr
 }
 
 /** Todas las paletas con colores, como grupos de un `.ase`. Illustrator identifica
- *  las muestras por nombre, así que no se repiten ni entre grupos. */
+ *  las muestras por nombre, así que no se repiten ni entre grupos; al desempatar no
+ *  se toca un nombre que ya era único ("Rojo 2" sigue siendo "Rojo 2"). */
 export function aseGroups(palettes: readonly Palette[]): AseGroup[] {
-  const used = new Set<string>();
-  const unique = (name: string): string => {
-    let out = name;
-    for (let n = 2; used.has(out); n++) out = `${name} ${n}`;
-    used.add(out);
-    return out;
-  };
-  return palettes
-    .filter((p) => p.colors.length > 0)
-    .map((p) => ({ name: p.name, colors: p.colors.map((c) => ({ hex: c.hex, name: unique(c.name ?? c.hex) })) }));
+  const used = palettes.filter((p) => p.colors.length > 0);
+  const names = uniqueNames(used.flatMap((p) => p.colors.map((c) => c.name ?? c.hex)), ' ');
+  let i = 0;
+  return used.map((p) => ({ name: p.name, colors: p.colors.map(({ hex }) => ({ hex, name: names[i++] })) }));
 }
 
 /** Clave estable por color para listas del DOM; admite HEX repetidos. */
