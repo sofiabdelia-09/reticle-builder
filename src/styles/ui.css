@@ -897,6 +897,65 @@
   animation: ui-fade 0.15s ease-out;
 }
 
+/* ---------- cajita colgada de un botón (ui/popover.ts) ---------- */
+.ui-popover {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 210px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--panel-2);
+  box-shadow: var(--shadow-3);
+  overflow-y: auto;
+  animation: ui-pop var(--dur-1) var(--ease);
+}
+
+.ui-popover-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: var(--ctl-md);
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.ui-popover-item:hover:not(:disabled),
+.ui-popover-item:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
+.ui-popover-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.ui-popover-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ui-popover-item > .ui-ic {
+  color: var(--accent);
+}
+
+.ui-popover-item--danger > .ui-ic {
+  color: var(--danger);
+}
+
 /* ---------- toast ---------- */
 .ui-toasts {
   position: fixed;
