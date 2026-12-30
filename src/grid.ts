@@ -402,7 +402,8 @@ export function describeGrid(cfg: GridConfig): GridDescription {
   };
 }
 
-export type MarginRatio = '2:3:4:6' | 'van-de-graaf' | 'aurea';
+export const MARGIN_RATIOS = ['2:3:4:6', 'van-de-graaf', 'aurea'] as const;
+export type MarginRatio = (typeof MARGIN_RATIOS)[number];
 
 export interface MarginsMM {
   top: number;

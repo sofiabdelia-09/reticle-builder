@@ -1,6 +1,9 @@
-import { MAX_BLEED_MM, MAX_TRACKS, computeGrid, marginsFromRatio, pageDimsMM, type MarginRatio } from './grid.ts';
+import { MAX_BLEED_MM, MAX_TRACKS, computeGrid, type MarginRatio } from './grid.ts';
 import { GRID_PRESETS, MEASURE_KEYS, applyGridPreset, type GridPreset } from './gridpresets.ts';
-import { PAGE_SIZE_IDS, UNITS, toConfig, type GridDoc, type MeasureKey } from './reticulasdoc.ts';
+import {
+  PAGE_SIZE_IDS, UNITS, pageChanged, setMeasure, toConfig, toggleRatio,
+  type GridDoc, type MeasureKey,
+} from './reticulasdoc.ts';
 import { buildLayers, type LayerId } from './svg.ts';
 import { DEFAULT_CONFIG, fromMM, orientationApplies, toMM, type GridConfig } from './types.ts';
 import {
@@ -35,6 +38,8 @@ interface NumberDef {
   kind: 'measure' | 'integer' | 'pt';
   get: (doc: GridDoc) => number;
   set: (doc: GridDoc, v: number) => void;
+  /** Es una medida de la página: de ella dependen otros campos. */
+  changesPage?: boolean;
 }
 
 type ChoiceKey = 'unit' | 'pageSize' | 'orientation' | 'side' | 'gridType';
@@ -67,7 +72,8 @@ const MIN_SIZE = 0.01;
 const same = <T extends string>(values: readonly T[]): Choice<T>[] => values.map((v) => ({ value: v, label: v }));
 
 const measure = (key: MeasureKey, label: string, min = 0): NumberDef => ({
-  field: key, label, min, kind: 'measure', get: (d) => d.mm[key], set: (d, v) => (d.mm[key] = v),
+  field: key, label, min, kind: 'measure', get: (d) => d.mm[key], set: (d, v) => setMeasure(d, key, v),
+  changesPage: key === 'customW' || key === 'customH',
 });
 const count = (key: 'columns' | 'rows', label: string): NumberDef => ({
   field: key, label, min: 1, max: MAX_TRACKS, kind: 'integer', get: (d) => d[key], set: (d, v) => (d[key] = v),
@@ -356,10 +362,11 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
   const watchers: Array<(errors: FieldErrors) => void> = [];
   const disposers: Array<() => void> = [];
 
-  const sync = (): void => syncers.forEach((s) => s());
+  /** `except`: el campo que se está tipeando. */
+  const sync = (except?: () => void): void => syncers.forEach((s) => s !== except && s());
   /** Cambio que puede mostrar, ocultar o convertir otros campos. */
-  const changed = (): void => {
-    sync();
+  const changed = (except?: () => void): void => {
+    sync(except);
     o.onChange();
   };
 
@@ -377,16 +384,22 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
       stack: true,
       onChange: (v) => {
         d.set(doc, isMeasure ? toMM(v, doc.unit) : v);
-        o.onChange();
+        if (d.changesPage) {
+          pageChanged(doc);
+          changed(syncRow);
+        } else {
+          o.onChange();
+        }
       },
     });
-    syncers.push(() => {
+    const syncRow = (): void => {
       if (isMeasure) {
         row.setUnit(doc.unit);
         row.setStep(doc.unit === 'cm' || doc.unit === 'in' ? 0.1 : 1);
       }
       row.setValue(shown());
-    });
+    };
+    syncers.push(syncRow);
     watchers.push((errors) => row.setError(errors[d.field] ?? null));
     return row;
   }
@@ -459,22 +472,19 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
     box.setAttribute('aria-label', 'Márgenes clásicos');
     const row = el('div', 'ui-btn-row');
     for (const r of RATIOS) {
-      const margins = (): Pick<GridDoc['mm'], 'marginTop' | 'marginBottom' | 'marginInner' | 'marginOuter'> => {
-        const m = marginsFromRatio(pageDimsMM(toConfig(doc)), r.id);
-        return { marginTop: m.top, marginBottom: m.bottom, marginInner: m.inner, marginOuter: m.outer };
-      };
       const b = button({
         label: r.label,
         title: r.title,
         size: 'sm',
         onClick: () => {
-          Object.assign(doc.mm, margins());
+          toggleRatio(doc, r.id);
           changed();
         },
       });
       watchers.push(() => {
-        const active = Object.entries(margins()).every(([key, v]) => close(doc.mm[key as MeasureKey], v));
+        const active = doc.ratio === r.id;
         b.setAttribute('aria-pressed', String(active));
+        b.title = active ? `${r.title}. Tocalo de nuevo para volver a tus márgenes` : r.title;
       });
       row.append(b);
     }
@@ -511,6 +521,7 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
           onChange: (v) => {
             // las opciones de cada campo son exactamente los valores de su tipo
             doc[f.key] = v as never;
+            if (f.key === 'pageSize' || f.key === 'orientation') pageChanged(doc);
             changed();
           },
         });
@@ -564,7 +575,7 @@ export function buildControls(root: HTMLElement, doc: GridDoc, o: ControlsOption
   sync();
 
   return {
-    sync,
+    sync: () => sync(),
     refresh: (errors) => watchers.forEach((w) => w(errors)),
     destroy: () => disposers.forEach((d) => d()),
   };

@@ -4,7 +4,8 @@ import * as G from '../src/grid.ts';
 import { GRID_PRESETS, applyGridPreset } from '../src/gridpresets.ts';
 import { buildPDF } from '../src/gridpdf.ts';
 import {
-  cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, parseDoc, parseJSON, serializeDoc, toConfig,
+  cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, pageChanged, parseDoc, parseJSON, serializeDoc, setMeasure,
+  toConfig, toggleRatio, type GridDoc,
 } from '../src/reticulasdoc.ts';
 import { buildExportSVG, buildPreview, rulerStep, sheetFrame, spotAt } from '../src/reticulaspages.ts';
 import { buildSVG } from '../src/svg.ts';
@@ -348,6 +349,58 @@ test('guardado: cada campo roto vuelve a su valor inicial sin arrastrar a los de
     if (d) assert.deepEqual(d, defaultDoc());
   }
   assert.equal(parseJSON('{roto'), null);
+});
+
+const marginsOf = ({ mm }: GridDoc) => [mm.marginTop, mm.marginBottom, mm.marginInner, mm.marginOuter];
+
+test('márgenes clásicos: tocar el elegido lo desactiva y vuelven los de antes', () => {
+  const doc = defaultDoc();
+  setMeasure(doc, 'marginTop', 33.3);
+  const own = marginsOf(doc);
+  toggleRatio(doc, 'aurea');
+  assert.equal(doc.ratio, 'aurea');
+  near(doc.mm.marginInner, 210 * 0.381966 ** 2, 1e-3);
+  toggleRatio(doc, 'van-de-graaf'); // de uno a otro, sin perder los propios
+  near(doc.mm.marginTop, 33);
+  toggleRatio(doc, 'van-de-graaf');
+  assert.equal(doc.ratio, null);
+  assert.deepEqual(marginsOf(doc), own);
+});
+
+test('márgenes clásicos: siguen a la página y se sueltan al tocar un margen', () => {
+  const doc = defaultDoc();
+  toggleRatio(doc, 'van-de-graaf');
+  doc.pageSize = 'A6';
+  pageChanged(doc);
+  near(doc.mm.marginInner, 105 / 9);
+  doc.orientation = 'horizontal';
+  pageChanged(doc);
+  near(doc.mm.marginInner, 148 / 9);
+  setMeasure(doc, 'gutterColumn', 2);
+  assert.equal(doc.ratio, 'van-de-graaf');
+  setMeasure(doc, 'marginOuter', 10);
+  assert.equal(doc.ratio, null);
+  near(doc.mm.marginInner, 148 / 9); // los otros tres quedan como estaban
+});
+
+test('márgenes clásicos: sobreviven a recargar y al link, y lo viejo se lee', () => {
+  const doc = defaultDoc();
+  doc.pageSize = 'A5';
+  toggleRatio(doc, 'aurea');
+  const own = [20, 20, 20, 15];
+  for (const back of [parseJSON(serializeDoc(doc))!, decodeDoc(encodeDoc(doc))!]) {
+    assert.deepEqual(back, doc);
+    toggleRatio(back, 'aurea');
+    assert.deepEqual(marginsOf(back), own);
+  }
+  // guardado antes de que existiera `ratio`: se reconoce por los márgenes
+  const { ratio: _r, ownMargins: _o, ...old } = doc;
+  const read = parseDoc({ v: 2, ...old })!;
+  assert.equal(read.ratio, 'aurea');
+  toggleRatio(read, 'aurea');
+  assert.deepEqual(marginsOf(read), own);
+  assert.equal(parseDoc({ v: 2, ratio: 'inventado' })!.ratio, null);
+  assert.equal(parseDoc({ v: 2 })!.ratio, null);
 });
 
 test('doble página: un SVG con las dos, sin ids repetidos y con el sangrado por afuera', () => {
