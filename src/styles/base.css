@@ -81,3 +81,9 @@ button.primary:hover {
     overflow: visible;
   }
 }
+
+/* El router enfoca el <h1> al cambiar de vista: es para lectores de pantalla,
+   no hace falta dibujarle el contorno. */
+h1[data-route-focus]:focus-visible {
+  outline: none;
+}
