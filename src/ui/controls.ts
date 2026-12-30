@@ -200,7 +200,9 @@ export function numberRow(o: NumberOptions): NumberField {
   const input = el('input', 'ui-input');
   input.type = 'number';
   input.inputMode = o.integer ? 'numeric' : 'decimal';
-  if (o.min !== undefined) input.min = String(o.min);
+  // El navegador cuenta los pasos desde `min`: con 0,01, subir desde 210 daría
+  // 210,01. El límite igual se controla abajo.
+  if (o.min !== undefined && Number.isInteger(o.min)) input.min = String(o.min);
   if (o.max !== undefined) input.max = String(o.max);
   input.step = String(o.step ?? (o.integer ? 1 : 'any'));
   input.value = fmtNum(o.value);
