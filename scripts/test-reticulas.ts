@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import * as G from '../src/grid.ts';
 import { GRID_PRESETS, applyGridPreset } from '../src/gridpresets.ts';
 import { buildPDF } from '../src/gridpdf.ts';
+import {
+  cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, parseDoc, parseJSON, serializeDoc, toConfig,
+} from '../src/reticulasdoc.ts';
+import { buildExportSVG, buildPreview, rulerStep, sheetFrame, spotAt } from '../src/reticulaspages.ts';
 import { buildSVG } from '../src/svg.ts';
 import {
   DEFAULT_CONFIG, PAGE_SIZES_MM, fromMM, orientationApplies, toMM,
@@ -274,6 +278,128 @@ test('PDF: hoja de 10 m usa UserUnit', () => {
   const u = Number(/\/UserUnit (\d+)/.exec(text)![1]);
   assert.ok(box('MediaBox')[3] <= 14400);
   near(box('MediaBox')[3] * u * 25.4 / 72, 10000, 1e-3);
+});
+
+// ------------------------------------------------ estado de la pantalla ----
+
+test('estado: cambiar de unidad mil veces no mueve ninguna medida', () => {
+  const doc = defaultDoc();
+  doc.mm.marginTop = 12.7;
+  const before = JSON.stringify(doc.mm);
+  for (let i = 0; i < 1000; i++) {
+    doc.unit = (['mm', 'cm', 'px', 'pt', 'in'] as Unit[])[i % 5];
+    toConfig(doc);
+  }
+  assert.equal(JSON.stringify(doc.mm), before);
+  doc.unit = 'in';
+  near(toConfig(doc).marginTop, 0.5);
+  near(G.pageDimsMM(toConfig(doc)).w, 210);
+});
+
+test('estado: toConfig y fromConfig son inversas', () => {
+  const c = cfg({ unit: 'in', marginTop: 1, bleedMM: 3, cropMarks: true, baseline: { enabled: true, stepPt: 14, offsetMM: 2 } });
+  const doc = fromConfig(c, true);
+  near(doc.mm.marginTop, 25.4);
+  assert.equal('marginTop' in doc, false);
+  assert.deepEqual([doc.bleedMM, doc.cropMarks, doc.spread], [3, true, true]);
+  const back = toConfig(doc);
+  near(back.marginTop, 1);
+  assert.deepEqual(back.baseline, c.baseline);
+  assert.equal('spread' in back || 'mm' in back, false);
+});
+
+test('guardado: ida y vuelta con línea base, sangrado y doble página', () => {
+  const doc = defaultDoc();
+  Object.assign(doc, { unit: 'in', pageSize: '1080×1350 px', bleedMM: 3, cropMarks: true, spread: true });
+  doc.baseline = { enabled: true, stepPt: 13.5, offsetMM: 1.25 };
+  doc.mm.gutterColumn = 0;
+  assert.deepEqual(parseJSON(serializeDoc(doc)), doc);
+  assert.deepEqual(decodeDoc(encodeDoc(doc)), doc);
+  assert.match(encodeDoc(doc), /^[\w-]+$/);
+  const copy = cloneDoc(doc);
+  copy.mm.gutterColumn = 9;
+  copy.baseline.stepPt = 1;
+  assert.deepEqual([doc.mm.gutterColumn, doc.baseline.stepPt], [0, 13.5]);
+});
+
+test('guardado: el formato viejo se lee en su unidad', () => {
+  const old = { ...DEFAULT_CONFIG, unit: 'cm', marginTop: 2.5, columns: 7, moduleColor: '#112233', showLines: true };
+  const doc = parseDoc(JSON.parse(JSON.stringify(old)))!;
+  near(doc.mm.marginTop, 25);
+  assert.deepEqual([doc.unit, doc.columns, doc.moduleColor, doc.showLines], ['cm', 7, '#112233', true]);
+  assert.deepEqual([doc.baseline.enabled, doc.bleedMM, doc.cropMarks, doc.spread], [false, 0, false, false]);
+});
+
+test('guardado: cada campo roto vuelve a su valor inicial sin arrastrar a los demás', () => {
+  const doc = parseDoc({
+    v: 2, unit: 'leguas', pageSize: 'A9', columns: 2.5, rows: 1e9, moduleColor: 'red"/><script>', lineOpacity: 4,
+    marginColor: '#abcdef', showLines: 'sí', bleedMM: 1e6, spread: 1,
+    mm: { marginTop: -1, marginBottom: null, cellWidth: 0, marginInner: 33, customW: 1e300 },
+    baseline: { enabled: true, stepPt: 0, offsetMM: 4 },
+  })!;
+  const want = defaultDoc();
+  want.marginColor = '#abcdef';
+  want.mm.marginInner = 33;
+  want.baseline = { enabled: true, stepPt: want.baseline.stepPt, offsetMM: 4 };
+  assert.deepEqual(doc, want);
+  for (const bad of [null, 3, 'x', []]) assert.equal(parseDoc(bad), null);
+  for (const bad of ['', '%%%', 'e30', 'a'.repeat(5000)]) {
+    const d = decodeDoc(bad);
+    if (d) assert.deepEqual(d, defaultDoc());
+  }
+  assert.equal(parseJSON('{roto'), null);
+});
+
+test('doble página: un SVG con las dos, sin ids repetidos y con el sangrado por afuera', () => {
+  for (const unit of ['mm', 'px', 'in'] as Unit[]) {
+    const doc = defaultDoc();
+    Object.assign(doc, { unit, bleedMM: 3, cropMarks: true });
+    const c = toConfig(doc);
+    const f = sheetFrame(c, true);
+    assert.deepEqual([f.trimW, f.w, f.h], [420, 436, 313]);
+    assert.deepEqual(f.cropMarks.filter((m) => m.x === 210), []);
+    assert.ok(f.cropMarks.some((m) => m.x === 420) && f.cropMarks.some((m) => m.x === 423));
+    const svg = buildExportSVG(c, true);
+    const all = ids(svg);
+    assert.equal(new Set(all).size, all.length);
+    assert.ok(all.includes('pagina-izquierda') && all.includes('modulos-derecha') && all.includes('sangrado'));
+    near(toMM(Number(/ width="([\d.]+)/.exec(svg)![1]), unit), 436, 1e-4);
+    assert.equal(count(svg, /<g[ >]/g), count(svg, /<\/g>/g));
+    assert.equal(buildExportSVG(c, false), buildSVG(c, { absolute: true }));
+  }
+  const preview = buildPreview(toConfig(defaultDoc(), 'mm'), true);
+  assert.deepEqual(ids(preview), []);
+  assert.ok(!buildPreview(cfg({ marginInner: 500 }), false).includes('<text'));
+  assert.equal(count(preview, /<g[ >]/g), count(preview, /<\/g>/g));
+});
+
+test('medidas bajo el cursor', () => {
+  const c = cfg({ columns: 2, rows: 2 }); // A4 derecha: interno 20 a la izquierda, externo 15
+  const at = (x: number, y: number, spread = false) => spotAt(c, spread, x, y)?.label;
+  assert.equal(at(5, 100), 'Margen interno');
+  assert.equal(at(205, 100), 'Margen externo');
+  assert.equal(at(100, 5), 'Margen superior');
+  assert.equal(at(100, 290), 'Margen inferior');
+  assert.equal(at(30, 30), 'Módulo 1 × 1');
+  assert.equal(at(190, 270), 'Módulo 2 × 2');
+  assert.equal(at(-1, 30), undefined);
+  assert.equal(at(5, 100, true), 'Margen externo'); // la izquierda del pliego
+  assert.equal(at(205, 100, true), 'Margen interno');
+  const gutter = spotAt(c, false, 20 + 85 + 2, 30)!;
+  assert.deepEqual([gutter.label, gutter.dims], ['Medianil', 'w']);
+  near(gutter.rect.w, 5);
+  assert.equal(spotAt(cfg({ marginInner: 500 }), false, 5, 5), null);
+  const sq = cfg({ gridType: 'cuadricula' });
+  assert.equal(spotAt(sq, false, 210, 5)!.label, 'Celda 21 × 1'); // justo en el borde
+  const cut = spotAt(sq, false, 5, 296)!;
+  assert.equal(cut.label, 'Celda cortada');
+  near(cut.rect.h, 7);
+});
+
+test('reglas: paso redondo', () => {
+  assert.equal(rulerStep(3, 56), 20);
+  assert.equal(rulerStep(56, 56), 1);
+  near(rulerStep(1000, 56), 0.1);
 });
 
 console.log(`\n${passed} pasaron, ${failed} fallaron`);

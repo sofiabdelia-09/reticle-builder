@@ -1,7 +1,16 @@
-import { DEFAULT_CONFIG, MM_PER_UNIT, type GridConfig } from './types.ts';
-import { PAGE_SIZE_IDS, UNITS, buildControls, type FieldErrors } from './controls.ts';
-import { buildSVG } from './svg.ts';
-import { computeGrid, computeSquareGrid, pageDimsMM } from './grid.ts';
+import { buildControls, type FieldErrors } from './controls.ts';
+import { describeGrid, pageDimsMM, validateGrid } from './grid.ts';
+import { applyGridPreset, type GridPreset } from './gridpresets.ts';
+import {
+  cloneDoc, decodeDoc, defaultDoc, encodeDoc, fromConfig, parseJSON, serializeDoc, toConfig,
+  type GridDoc,
+} from './reticulasdoc.ts';
+import { PRINT_DPI, pngSize, renderPDF, renderPNG } from './reticulasexport.ts';
+import { createMenu, type MenuItem } from './reticulasmenu.ts';
+import { buildExportSVG, buildPreview, sheetFrame, spotAt, type Spot } from './reticulaspages.ts';
+import { createViewer } from './reticulasview.ts';
+import { getRouteParams, setRouteParams } from './route.ts';
+import { fromMM, orientationApplies } from './types.ts';
 import { alertDialog } from './ui/dialog.ts';
 import { el } from './ui/dom.ts';
 import { downloadBlob, safeFileName } from './ui/download.ts';
@@ -9,143 +18,86 @@ import { mountShell } from './ui/shell.ts';
 import { toast } from './ui/toast.ts';
 
 const STORAGE_KEY = 'dt-reticulas';
-const PRINT_DPI = 300;
+/** Parámetro del link compartido: `#/reticulas?g=…`. */
+const LINK_PARAM = 'g';
 
-/** Claves que se convierten al cambiar de unidad. */
-const MEASURES = [
-  'customW', 'customH', 'gutterColumn', 'gutterRow', 'cellWidth', 'cellHeight',
-  'marginTop', 'marginBottom', 'marginInner', 'marginOuter',
-] as const;
-
-const round = (n: number): number => Math.round(n * 1000) / 1000;
-
-// ------------------------------------------------------------- guardado ----
-
-/** Valida campo por campo: lo que falte o no sirva queda en su valor inicial. */
-function loadConfig(): GridConfig {
-  const cfg: GridConfig = { ...DEFAULT_CONFIG };
-  let raw: Record<string, unknown>;
+function loadSaved(): GridDoc {
   try {
-    raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Record<string, unknown>;
+    return parseJSON(localStorage.getItem(STORAGE_KEY)) ?? defaultDoc();
   } catch {
-    return cfg;
+    return defaultDoc(); // sin permiso para leer el almacenamiento
   }
-  if (!raw || typeof raw !== 'object') return cfg;
-
-  const choices: Partial<Record<keyof GridConfig, string[]>> = {
-    unit: UNITS,
-    pageSize: PAGE_SIZE_IDS,
-    orientation: ['vertical', 'horizontal'],
-    side: ['derecha', 'izquierda'],
-    gridType: ['modular', 'cuadricula'],
-  };
-  const positive: Array<keyof GridConfig> = ['customW', 'customH', 'cellWidth', 'cellHeight', 'columns', 'rows'];
-  const out = cfg as unknown as Record<string, unknown>;
-  for (const key of Object.keys(DEFAULT_CONFIG) as Array<keyof GridConfig>) {
-    const v = raw[key];
-    if (typeof v !== typeof DEFAULT_CONFIG[key] || typeof v === 'object') continue;
-    if (typeof v === 'number') {
-      if (!Number.isFinite(v) || v < 0 || (v === 0 && positive.includes(key))) continue;
-      if (/Opacity$/.test(key) && v > 1) continue;
-      if ((key === 'columns' || key === 'rows') && (!Number.isInteger(v) || v > 200)) continue;
-    } else if (typeof v === 'string') {
-      const allowed = choices[key];
-      if (allowed ? !allowed.includes(v) : !/^#[0-9a-f]{6}$/i.test(v)) continue;
-    }
-    out[key] = v;
-  }
-  return cfg;
 }
 
-// ----------------------------------------------------------- validación ----
+// ------------------------------------------------------------- textos ----
 
-interface Report {
-  valid: boolean;
-  errors: FieldErrors;
-  /** Pares [nombre, valor] para la barra de información. */
-  info: Array<[string, string]>;
+function formatter(doc: GridDoc): { num: (mm: number) => string; size: (w: number, h: number) => string } {
+  const digits = doc.unit === 'cm' || doc.unit === 'in' ? 2 : 1;
+  const num = (mm: number): string => String(Number(fromMM(mm, doc.unit).toFixed(digits))).replace('.', ',');
+  return { num, size: (w, h) => `${num(w)} × ${num(h)} ${doc.unit}` };
 }
 
-function inspect(cfg: GridConfig): Report {
-  const f = MM_PER_UNIT[cfg.unit];
-  const digits = cfg.unit === 'cm' || cfg.unit === 'in' ? 2 : 1;
-  const num = (mm: number): string => String(Number((mm / f).toFixed(digits))).replace('.', ',');
-  const size = (w: number, h: number): string => `${num(w)} × ${num(h)} ${cfg.unit}`;
-  const errors: FieldErrors = {};
-  const { w: pageW, h: pageH } = pageDimsMM(cfg);
-  const info: Report['info'] = [['Página', size(pageW, pageH)]];
-
-  const checkMargins = (area: { w: number; h: number }): void => {
-    if (area.w <= 0) errors.marginInner = 'Los márgenes interno y externo ocupan todo el ancho.';
-    if (area.h <= 0) errors.marginTop = 'Los márgenes superior e inferior ocupan todo el alto.';
-  };
-
-  if (cfg.gridType === 'cuadricula') {
-    const g = computeSquareGrid(cfg);
-    if (g.valid) {
-      info.push(['Celda', size(g.cellW, g.cellH)]);
-      info.push(['Celdas', `${Math.max(0, g.vLines.length - 1)} × ${Math.max(0, g.hLines.length - 1)}`]);
-    } else {
-      checkMargins(g.area);
-      if (!errors.marginInner && !errors.marginTop) {
-        // Lo único que queda es una celda tan chica que serían miles de líneas.
-        const wide = g.area.w / g.cellW >= g.area.h / g.cellH;
-        errors[wide ? 'cellWidth' : 'cellHeight'] = 'La celda es demasiado chica para esta página.';
-      }
-    }
-    return { valid: g.valid, errors, info };
+/** Pares [nombre, valor] para la barra de información. */
+function infoOf(doc: GridDoc): Array<[string, string]> {
+  const { size } = formatter(doc);
+  const cfg = toConfig(doc);
+  const d = describeGrid(cfg);
+  const f = sheetFrame(cfg, doc.spread);
+  const info: Array<[string, string]> = [['Página', size(d.pageW, d.pageH)]];
+  if (doc.spread) info.push(['Pliego', size(f.trimW, f.trimH)]);
+  if (f.pad > 0) info.push(['Archivo', size(f.w, f.h)]);
+  if (d.valid) {
+    const square = d.type === 'cuadricula';
+    info.push([square ? 'Celda' : 'Módulo', size(d.moduleW, d.moduleH)]);
+    info.push([square ? 'Celdas' : 'Grilla', `${d.columns} × ${d.rows}`]);
   }
-
-  const g = computeGrid(cfg);
-  if (g.valid) {
-    info.push(['Módulo', size(g.modules[0].w, g.modules[0].h)]);
-    info.push(['Grilla', `${cfg.columns} × ${cfg.rows}`]);
-  } else {
-    checkMargins(g.margin);
-    const noCols = g.margin.w > 0 && g.margin.w <= (cfg.columns - 1) * cfg.gutterColumn * f;
-    const noRows = g.margin.h > 0 && g.margin.h <= (cfg.rows - 1) * cfg.gutterRow * f;
-    if (noCols) errors.gutterColumn = `No entran ${cfg.columns} columnas con este medianil.`;
-    if (noRows) errors.gutterRow = `No entran ${cfg.rows} filas con este medianil.`;
-    if (!Object.keys(errors).length) errors.columns = 'No entra en la página: probá con menos columnas o filas.';
-  }
-  return { valid: g.valid, errors, info };
+  return info;
 }
 
 /** `reticula-A4-vertical-12x1`, `cuadricula-800x600px-10x10px`… sin extensión. */
-function fileName(cfg: GridConfig): string {
-  const u = cfg.unit;
-  const { w, h } = pageDimsMM(cfg);
-  const f = MM_PER_UNIT[u];
+function fileName(doc: GridDoc): string {
+  const u = doc.unit;
+  const num = (mm: number): number => Math.round(fromMM(mm, u) * 1000) / 1000;
+  const { w, h } = pageDimsMM(toConfig(doc));
   const page =
-    cfg.pageSize === 'Personalizada' ? `${round(w / f)}x${round(h / f)}${u}` : `${cfg.pageSize}-${cfg.orientation}`;
-  return safeFileName(
-    cfg.gridType === 'modular'
-      ? `reticula-${page}-${cfg.columns}x${cfg.rows}`
-      : `cuadricula-${page}-${round(cfg.cellWidth)}x${round(cfg.cellHeight)}${u}`,
-    'reticula',
-  );
+    doc.pageSize === 'Personalizada'
+      ? `${num(w)}x${num(h)}${u}`
+      : doc.pageSize.replace('×', 'x') + (orientationApplies(doc.pageSize) ? `-${doc.orientation}` : '');
+  const grid =
+    doc.gridType === 'modular'
+      ? `${doc.columns}x${doc.rows}`
+      : `${num(doc.mm.cellWidth)}x${num(doc.mm.cellHeight)}${u}`;
+  const kind = doc.gridType === 'modular' ? 'reticula' : 'cuadricula';
+  return safeFileName(`${kind}-${page}-${grid}${doc.spread ? '-doble' : ''}`, 'reticula');
 }
 
 // --------------------------------------------------------------- vista ----
 
 export function mountReticulas(app: HTMLElement): () => void {
-  const config = loadConfig();
-  let prevUnit = config.unit;
+  const linkText = getRouteParams().get(LINK_PARAM);
+  const shared = linkText === null ? null : decodeDoc(linkText);
+  const doc = shared ?? loadSaved();
+  let alive = true;
 
   const shell = mountShell(app, {
     toolId: 'reticulas',
     actions: [
       { id: 'reset', label: 'Restablecer', icon: 'restart', variant: 'ghost', iconOnly: true, title: 'Volver a los valores iniciales', onClick: reset },
-      { id: 'png', label: 'Exportar PNG', icon: 'image', onClick: () => void exportPNG() },
-      { id: 'svg', label: 'Exportar SVG', icon: 'download', variant: 'primary', onClick: exportSVG },
+      { id: 'share', label: 'Copiar link', icon: 'link', title: 'Copiar un link que abre esta retícula', onClick: () => void share() },
+      { id: 'export', label: 'Exportar', icon: 'download', variant: 'primary', onClick: () => menu.toggle() },
     ],
   });
+  const exportBtn = shell.action('export');
+  const menu = createMenu(exportBtn, 'Exportar', exportItems);
 
   const canvas = el('div', 'ui-canvas');
-  const preview = el('div', 'rt-preview');
-  preview.setAttribute('role', 'img');
-  const info = el('p', 'ui-hud ui-hud--bottom ui-hud--info');
-  canvas.append(preview, info);
+  const info = el('p', 'ui-hud ui-hud--bottom ui-hud--info rt-info');
+  const viewer = createViewer({
+    spotAt: (x, y) => spotAt(toConfig(doc, 'mm'), doc.spread, x, y),
+    describe: describeSpot,
+    bottomInset: () => info.offsetHeight + 12,
+  });
+  canvas.append(viewer.el, info);
   shell.stage.append(canvas);
 
   // ---- guardado ----
@@ -154,10 +106,13 @@ export function mountReticulas(app: HTMLElement): () => void {
     clearTimeout(saveTimer);
     saveTimer = 0;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      localStorage.setItem(STORAGE_KEY, serializeDoc(doc));
     } catch {
       /* sin lugar o sin permiso: se sigue sin guardar */
     }
+    // Una retícula abierta por link no pisa la guardada hasta que se la toca.
+    // Desde ahí manda lo guardado: con el link en la URL, recargar la desharía.
+    if (alive) setRouteParams({ [LINK_PARAM]: null });
   }
   function scheduleSave(): void {
     clearTimeout(saveTimer);
@@ -169,109 +124,176 @@ export function mountReticulas(app: HTMLElement): () => void {
   window.addEventListener('pagehide', flushSave);
 
   // ---- render ----
+  let exporting = false;
+  let valid = true;
+
+  function describeSpot(spot: Spot): string {
+    const { num, size } = formatter(doc);
+    const { w, h } = spot.rect;
+    const text = spot.dims === 'both' ? size(w, h) : `${num(spot.dims === 'w' ? w : h)} ${doc.unit}`;
+    return `${spot.label} · ${text}`;
+  }
+
   function render(): void {
-    const report = inspect(config);
-    preview.innerHTML = buildSVG(config);
-    controls.setErrors(report.errors);
+    const cfg = toConfig(doc);
+    const report = validateGrid(cfg);
+    valid = report.ok;
+    const errors: FieldErrors = {};
+    for (const e of report.errors) errors[e.field] ??= e.message;
+    controls.refresh(errors);
+
+    const items = infoOf(doc);
     info.replaceChildren(
-      ...report.info.map(([name, value]) => {
+      ...items.map(([name, value]) => {
         const item = el('span', undefined, `${name} `);
         item.append(el('b', undefined, value));
         return item;
       }),
     );
-    if (!report.valid) info.append(el('span', 'rt-invalid', 'La retícula no entra en la página'));
-    preview.setAttribute(
-      'aria-label',
-      `Vista previa. ${report.info.map(([n, v]) => `${n} ${v}`).join(', ')}${report.valid ? '' : '. La retícula no entra en la página'}.`,
+    const problem = report.errors[0]?.message;
+    if (problem) info.append(el('span', 'rt-invalid', problem));
+    else for (const w of describeGrid(cfg).warnings) info.append(el('span', 'rt-warning', w));
+
+    const frame = sheetFrame(cfg, doc.spread);
+    viewer.setContent(
+      buildPreview(toConfig(doc, 'mm'), doc.spread),
+      { x: -frame.pad, y: -frame.pad, w: frame.w, h: frame.h },
+      doc.unit,
+      `Vista previa. ${items.map(([n, v]) => `${n} ${v}`).join(', ')}. ${problem ?? ''}`.trim(),
     );
-    for (const id of ['png', 'svg']) shell.action(id).disabled = !report.valid;
+    updateExport();
   }
 
-  const controls = buildControls(shell.panel, config, (changed) => {
-    // Al cambiar de unidad se convierten todas las medidas a la nueva.
-    if (changed === 'unit' && config.unit !== prevUnit) {
-      const factor = MM_PER_UNIT[prevUnit] / MM_PER_UNIT[config.unit];
-      for (const key of MEASURES) config[key] = round(config[key] * factor);
-      prevUnit = config.unit;
-    }
-    // Estas cambian qué campos se ven (o sus valores).
-    if (changed === 'unit' || changed === 'pageSize' || changed === 'gridType' || changed === 'gridUseMargins') {
-      controls.sync();
-    }
-    render();
-    scheduleSave();
-  });
-  render();
+  function updateExport(): void {
+    exportBtn.disabled = !valid || exporting;
+    exportBtn.title = valid ? '' : 'Corregí la retícula para poder exportarla';
+  }
 
-  function replaceConfig(next: GridConfig): void {
-    Object.assign(config, next);
-    prevUnit = config.unit;
+  let closeUndo: (() => void) | null = null; // cierra el aviso con "Deshacer"
+  function replaceDoc(next: GridDoc): void {
+    // el panel tiene la referencia a `doc`: se pisa el contenido, no el objeto
+    Object.assign(doc, cloneDoc(next));
     controls.sync();
     render();
     save();
   }
-
-  let undoReset: (() => void) | null = null; // cierra el aviso con "Deshacer"
-  function reset(): void {
-    const before = { ...config };
-    replaceConfig(DEFAULT_CONFIG);
-    undoReset?.();
-    undoReset = toast('Volviste a los valores iniciales.', {
-      action: { label: 'Deshacer', onClick: () => replaceConfig(before) },
-    });
+  function replaceWithUndo(next: GridDoc, message: string): void {
+    const before = cloneDoc(doc);
+    replaceDoc(next);
+    closeUndo?.();
+    closeUndo = toast(message, { action: { label: 'Deshacer', onClick: () => replaceDoc(before) } });
   }
 
-  // ---- exportación ----
+  const controls = buildControls(shell.panel, doc, {
+    onChange: () => {
+      render();
+      scheduleSave();
+    },
+    onPreset: (preset: GridPreset) =>
+      replaceWithUndo(fromConfig(applyGridPreset(toConfig(doc), preset), doc.spread), `Plantilla “${preset.name}” aplicada.`),
+  });
+  render();
+
+  function reset(): void {
+    replaceWithUndo(defaultDoc(), 'Volviste a los valores iniciales.');
+  }
+
+  if (shared) {
+    closeUndo = toast('Abriste una retícula compartida. Si la cambiás, reemplaza a la que tenías guardada.', {
+      duration: 9000,
+      action: { label: 'Volver a la mía', onClick: () => replaceDoc(loadSaved()) },
+    });
+  } else if (linkText !== null) {
+    setRouteParams({ [LINK_PARAM]: null });
+    toast('El link no trae una retícula válida.', { kind: 'error' });
+  }
+
+  // ---- compartir y exportar ----
+  async function copy(text: string, done: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(done, { kind: 'ok' });
+    } catch {
+      toast('El navegador no dejó copiar al portapapeles.', { kind: 'error' });
+    }
+  }
+
+  function share(): Promise<void> {
+    const url = `${location.href.split('#')[0]}#/reticulas?${LINK_PARAM}=${encodeDoc(doc)}`;
+    return copy(url, 'Link copiado: abre esta misma retícula.');
+  }
+
+  function exportItems(): MenuItem[] {
+    const cfg = toConfig(doc);
+    const { size } = formatter(doc);
+    const f = sheetFrame(cfg, doc.spread);
+    const png = pngSize(cfg, doc.spread);
+    const pixels = `${png.w} × ${png.h} px`;
+    return [
+      { icon: 'download', label: 'SVG', detail: `Vectorial, con capas · ${size(f.w, f.h)}`, onClick: exportSVG },
+      { icon: 'image', label: 'PNG', detail: png.dpi ? `${pixels} · ${PRINT_DPI} DPI` : pixels, onClick: () => void exportPNG() },
+      {
+        icon: 'file',
+        label: 'PDF',
+        detail: doc.spread ? 'A tamaño real · un zip con las dos páginas' : `A tamaño real, con capas · ${size(f.w, f.h)}`,
+        onClick: () => void exportPDF(),
+      },
+      {
+        icon: 'copy',
+        label: 'Copiar para Figma',
+        detail: 'El SVG al portapapeles: se pega como vector',
+        onClick: () => void copy(buildExportSVG(toConfig(doc), doc.spread), 'SVG copiado: pegalo en Figma.'),
+      },
+    ];
+  }
+
   function exportSVG(): void {
-    const svg = buildSVG(config, { absolute: true });
-    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${fileName(config)}.svg`);
+    const svg = buildExportSVG(toConfig(doc), doc.spread);
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `${fileName(doc)}.svg`);
+  }
+
+  async function exportPDF(): Promise<void> {
+    try {
+      const file = await renderPDF(toConfig(doc), doc.spread, fileName(doc));
+      if (alive) downloadBlob(file.blob, file.name);
+    } catch {
+      if (alive) toast('No se pudo generar el PDF.', { kind: 'error' });
+    }
   }
 
   async function exportPNG(): Promise<void> {
-    // En px se rasteriza 1:1 (el tamaño exacto que puso el usuario); en
-    // unidades físicas, a 300 DPI.
-    const { w, h } = pageDimsMM(config);
-    const pxPerMM = config.unit === 'px' ? 1 / MM_PER_UNIT.px : PRINT_DPI / 25.4;
-    const name = `${fileName(config)}.png`;
-    const url = URL.createObjectURL(new Blob([buildSVG(config, { absolute: true })], { type: 'image/svg+xml' }));
-    const btn = shell.action('png');
-    btn.disabled = true;
+    const name = `${fileName(doc)}.png`; // de lo que hay ahora, aunque se siga editando
+    exporting = true;
+    exportBtn.setLabel('Exportando…');
+    updateExport();
     try {
-      const img = await loadImage(url);
-      const out = document.createElement('canvas');
-      out.width = Math.max(1, Math.round(w * pxPerMM));
-      out.height = Math.max(1, Math.round(h * pxPerMM));
-      out.getContext('2d')!.drawImage(img, 0, 0, out.width, out.height);
-      const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error('canvas vacío');
-      downloadBlob(blob, name);
+      const blob = await renderPNG(toConfig(doc), doc.spread, (done) => {
+        if (!alive) throw new Error('cancelado'); // se fue a otra herramienta
+        exportBtn.setLabel(`Exportando… ${Math.round(done * 100)}%`);
+      });
+      if (alive) downloadBlob(blob, name);
     } catch {
+      if (!alive) return;
       void alertDialog({
         title: 'No se pudo generar el PNG',
-        text: 'La página puede ser demasiado grande para este navegador. Probá con una más chica o exportá en SVG.',
+        text: 'La página puede ser demasiado grande para este navegador. Probá con una más chica o exportá en SVG o PDF.',
         danger: true,
       });
     } finally {
-      URL.revokeObjectURL(url);
-      btn.disabled = !inspect(config).valid;
+      exporting = false;
+      exportBtn.setLabel('Exportar');
+      updateExport();
     }
   }
 
   return () => {
+    alive = false; // antes de guardar: la URL ya es la de otra pantalla
     flushSave();
     window.removeEventListener('pagehide', flushSave);
-    undoReset?.();
+    closeUndo?.();
+    menu.destroy();
     controls.destroy();
+    viewer.destroy();
     shell.destroy();
   };
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
 }

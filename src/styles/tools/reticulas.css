@@ -1,24 +1,335 @@
 /* Constructor de Retículas. El resto de la interfaz es del kit (ui.css). */
 
-/* La hoja se ajusta a este hueco; abajo queda libre la barra de información. */
-.rt-preview {
-  position: absolute;
-  inset: 24px 24px 64px;
-}
-
-.rt-preview svg {
-  display: block;
+/* ---------- visor ---------- */
+.rt-view {
+  --ruler: 20px;
+  position: relative;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.6));
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rt-view:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--r-lg);
+}
+
+.rt-view.is-panning {
+  cursor: grabbing;
+}
+
+.rt-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.rt-highlight {
+  fill: var(--accent-2);
+  fill-opacity: 0.16;
+  stroke: var(--accent-2);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.rt-bleed {
+  fill: none;
+  stroke: var(--danger);
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.rt-bleed.is-filled {
+  fill: #fff; /* el papel, igual que la hoja */
+}
+
+.rt-crop {
+  color: var(--text);
+}
+
+.rt-crop line {
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.rt-ruler,
+.rt-ruler-corner {
+  position: absolute;
+  background: var(--panel);
+  pointer-events: none;
+}
+
+.rt-ruler--x {
+  top: 0;
+  left: var(--ruler);
+  width: calc(100% - var(--ruler));
+  height: var(--ruler);
+  border-bottom: 1px solid var(--border);
+}
+
+.rt-ruler--y {
+  top: var(--ruler);
+  left: 0;
+  width: var(--ruler);
+  height: calc(100% - var(--ruler));
+  border-right: 1px solid var(--border);
+}
+
+.rt-ruler-corner {
+  top: 0;
+  left: 0;
+  width: var(--ruler);
+  height: var(--ruler);
+  display: grid;
+  place-items: center;
+  border: solid var(--border);
+  border-width: 0 1px 1px 0;
+  color: var(--accent-2);
+  font-size: 0.6rem;
+  font-weight: 600;
+}
+
+.rt-tip {
+  position: absolute;
+  z-index: var(--z-hud);
+  top: 0;
+  left: 0;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--surface-glass-border);
+  border-radius: var(--r-xs);
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.rt-zoom {
+  top: calc(var(--ruler) + var(--sp-2));
+  cursor: default;
+}
+
+.rt-percent {
+  min-width: 3.4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.rt-info {
+  pointer-events: none; /* no tapa el arrastre del visor */
 }
 
 .rt-invalid {
   color: #ff8fa5;
 }
 
+.rt-warning {
+  color: var(--warn);
+}
+
+/* ---------- panel ---------- */
+/* Las pestañas quedan a la vista al bajar por el panel. */
+.sh-panel-scroll > .ui-tabs > .ui-tablist {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+}
+
+.rt-has-error::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 12px);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.rt-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.rt-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: var(--sp-2) 1px;
+}
+
+.rt-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 52px;
+}
+
+.rt-thumb svg {
+  display: block;
+  max-width: 100%;
+  width: 52px;
+  height: 52px;
+  fill: var(--accent-2);
+  fill-opacity: 0.55;
+}
+
+.rt-thumb .rt-thumb-page {
+  fill: var(--text);
+  fill-opacity: 0.12;
+}
+
+.rt-preset.is-active .rt-thumb svg {
+  fill: var(--accent);
+}
+
+.rt-preset-name {
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.rt-ratios {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+
+.rt-ratios .ui-btn {
+  flex: 1 1 auto;
+}
+
+/* Nombre y color a la izquierda, interruptor a la derecha. */
+.rt-layer {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.rt-layer.is-disabled {
+  opacity: 0.45;
+}
+
+.rt-layer > .ui-field {
+  flex: 1;
+}
+
+.rt-layer > .ui-field--inline:not(.ui-field--toggle) {
+  grid-template-columns: minmax(0, 1fr) 88px;
+}
+
+.rt-layer > .ui-field + .ui-field--toggle {
+  flex: none;
+  display: block;
+}
+
+.rt-layer > .ui-field + .ui-field--toggle .ui-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---------- menú de exportación ---------- */
+.rt-menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: min(300px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--panel-2);
+  box-shadow: var(--shadow-3);
+  overflow-y: auto;
+}
+
+.rt-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.rt-menu-item:hover,
+.rt-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+
+.rt-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.rt-menu-item > .ui-ic {
+  color: var(--accent);
+}
+
+.rt-menu-text {
+  display: grid;
+  gap: 1px;
+  font-size: 0.85rem;
+}
+
+.rt-menu-text small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- celular ---------- */
 @media (max-width: 760px) {
-  .rt-preview {
-    inset: 12px 12px 56px;
+  /* El lienzo es chico: sin reglas, y el zoom es con dos dedos. */
+  .rt-ruler,
+  .rt-ruler-corner,
+  .rt-zoom-step,
+  .rt-percent,
+  .rt-zoom.is-fitted {
+    display: none;
+  }
+
+  .rt-zoom {
+    top: var(--sp-2);
+    right: var(--sp-2);
+  }
+
+  .rt-info {
+    bottom: var(--sp-2);
+    gap: 0 10px;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.7rem;
+  }
+
+  /* Con la hoja abierta queda muy poco lienzo: sólo se muestra el error. */
+  .is-sheet-open .rt-info:not(:has(.rt-invalid)),
+  .is-sheet-open .rt-info > :not(.rt-invalid) {
+    display: none;
   }
 }
