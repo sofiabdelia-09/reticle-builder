@@ -1,12 +1,6 @@
 /* Constructor de Fuentes. */
 
 /* ---------- Constructor de Fuentes ---------- */
-.tool-fonts {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
 .tool-fonts .stage {
   align-items: stretch;
   justify-content: flex-start;

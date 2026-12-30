@@ -1,6 +1,8 @@
 import { isHex } from './color.ts';
 import { createColorPicker } from './colorpicker.ts';
 import { PALETTES } from './palettes.ts';
+import { mountShell } from './ui/shell.ts';
+import { downloadBlob } from './ui/download.ts';
 import {
   cornerColor,
   distinctColors,
@@ -66,21 +68,6 @@ function parseHexList(text: string): string[] {
 }
 
 const TEMPLATE = `
-  <div class="tool-pixelart">
-    <header class="topbar">
-      <div class="topbar-left">
-        <a class="back-link" href="#/">← Inicio</a>
-        <h1>Generador de Pixel Art</h1>
-      </div>
-      <div class="topbar-actions">
-        <div class="export-actions" id="export-actions">
-          <button id="export-png" type="button">Exportar PNG</button>
-          <button id="export-svg" type="button" class="primary">Exportar SVG</button>
-        </div>
-      </div>
-    </header>
-    <main class="layout">
-      <section class="stage">
         <div id="pa-stage" class="pa-stage">
           <div class="pa-empty" id="pa-empty">
             <p>Subí una imagen o arrastrala acá para empezar.</p>
@@ -90,12 +77,7 @@ const TEMPLATE = `
             <div class="pa-grid-overlay" id="pa-grid-overlay"></div>
           </div>
         </div>
-        <p id="pa-info" class="info"></p>
-      </section>
-      <aside class="controls" id="pa-controls"></aside>
-    </main>
-    <div id="mobile-actions-slot"></div>
-  </div>`;
+        <p id="pa-info" class="info"></p>`;
 
 interface State {
   img: HTMLImageElement | null;
@@ -133,7 +115,16 @@ interface Snapshot {
 const MAX_HISTORY = 50;
 
 export function mountPixelArt(app: HTMLElement): () => void {
-  app.innerHTML = TEMPLATE;
+  const shell = mountShell(app, {
+    toolId: 'pixel',
+    actions: [
+      { id: 'png', label: 'Exportar PNG', icon: 'image', onClick: () => exportPNG() },
+      { id: 'svg', label: 'Exportar SVG', icon: 'download', variant: 'primary', onClick: () => exportSVG() },
+    ],
+    onStageResize: () => fitCanvas(),
+  });
+  shell.stage.classList.add('stage');
+  shell.stage.innerHTML = TEMPLATE;
 
   const stage = app.querySelector<HTMLElement>('#pa-stage')!;
   const empty = app.querySelector<HTMLElement>('#pa-empty')!;
@@ -141,7 +132,7 @@ export function mountPixelArt(app: HTMLElement): () => void {
   const canvas = app.querySelector<HTMLCanvasElement>('#pa-canvas')!;
   const gridOverlay = app.querySelector<HTMLElement>('#pa-grid-overlay')!;
   const info = app.querySelector<HTMLElement>('#pa-info')!;
-  const controls = app.querySelector<HTMLElement>('#pa-controls')!;
+  const controls = shell.panel;
 
   const state: State = {
     img: null,
@@ -1226,37 +1217,23 @@ export function mountPixelArt(app: HTMLElement): () => void {
     };
   }
 
-  app.querySelector<HTMLButtonElement>('#export-svg')!.addEventListener('click', () => {
+  function exportSVG(): void {
     const g = guard();
     if (!g) return;
     const svg = gridToSVG(g, state.cellPx, buildMeta(g), buildConfig(g));
-    download(new Blob([svg], { type: 'image/svg+xml' }), 'pixel-art.svg');
-  });
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), 'pixel-art.svg');
+  }
 
-  app.querySelector<HTMLButtonElement>('#export-png')!.addEventListener('click', () => {
+  function exportPNG(): void {
     const g = guard();
     if (!g) return;
     const a = document.createElement('a');
     a.download = 'pixel-art.png';
     a.href = gridToPNG(g, state.cellPx);
     a.click();
-  });
-
-  // ====================== responsive / layout ======================
-  const exportActions = app.querySelector<HTMLElement>('#export-actions')!;
-  const topbarActions = app.querySelector<HTMLElement>('.topbar-actions')!;
-  const mobileSlot = app.querySelector<HTMLElement>('#mobile-actions-slot')!;
-  const mobileMq = window.matchMedia('(max-width: 760px)');
-  function placeExportActions(): void {
-    if (mobileMq.matches) mobileSlot.appendChild(exportActions);
-    else topbarActions.appendChild(exportActions);
   }
-  placeExportActions();
-  mobileMq.addEventListener('change', placeExportActions);
 
-  const onResize = () => fitCanvas();
-  window.addEventListener('resize', onResize);
-
+  // ====================== teclado y rueda ======================
   // Ctrl/⌘ + rueda = zoom; sin modificador el stage hace scroll normal
   const onWheel = (e: WheelEvent) => {
     if (!(e.ctrlKey || e.metaKey) || !state.grid) return;
@@ -1290,8 +1267,7 @@ export function mountPixelArt(app: HTMLElement): () => void {
   // cleanup al desmontar la vista
   return () => {
     saveSession(); // flush: asegura guardar lo último antes de salir
-    mobileMq.removeEventListener('change', placeExportActions);
-    window.removeEventListener('resize', onResize);
+    shell.destroy();
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('pointerup', endGesture);
     window.removeEventListener('keyup', endGesture);
@@ -1316,13 +1292,4 @@ export function mountPixelArt(app: HTMLElement): () => void {
       return [];
     }
   }
-}
-
-function download(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.download = filename;
-  a.href = url;
-  a.click();
-  URL.revokeObjectURL(url);
 }

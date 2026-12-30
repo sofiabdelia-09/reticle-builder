@@ -399,8 +399,6 @@
 
 @media (max-width: 760px) {
   .cc-body {
-    overflow: visible;
-    flex: none;
     padding: 1rem;
   }
   .cc-top {

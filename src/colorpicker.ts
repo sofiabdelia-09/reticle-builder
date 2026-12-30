@@ -170,7 +170,7 @@ export function createColorPicker(opts: PickerOpts): Picker {
   });
 
   function place(): void {
-    const panel = swatch.closest('.controls') as HTMLElement | null;
+    const panel = swatch.closest('.controls, .sh-panel') as HTMLElement | null;
     const sr = swatch.getBoundingClientRect();
     const popW = pop.offsetWidth;
     const popH = pop.offsetHeight;

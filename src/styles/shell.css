@@ -1,5 +1,459 @@
-/* Armazón de las herramientas: barra superior, lienzo, panel y carga de ruta. */
+/* Armazón de las herramientas. Las clases sh-* las arma src/ui/shell.ts
+   (mountShell) y copian la barra y el cuerpo del Estudio 3D. */
 
+.sh-root {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.sh-root [hidden] {
+  display: none !important;
+}
+
+/* ---------- barra ---------- */
+.sh-bar {
+  flex: none;
+  position: relative;
+  z-index: var(--z-bar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 56px;
+  padding: 0 14px 0 16px;
+  background: var(--surface-bar);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 1px 0 rgba(51, 255, 136, 0.08);
+}
+
+.sh-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.sh-home {
+  flex: none;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font-size: var(--fs-md);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color var(--dur-1), color var(--dur-1);
+}
+
+.sh-home:hover {
+  border-color: var(--accent-2);
+  color: var(--text);
+}
+
+.sh-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.sh-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- selector de herramientas ---------- */
+.sh-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  margin-left: -0.5rem; /* pegado al nombre, que está a su izquierda */
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color var(--dur-1), background var(--dur-1), border-color var(--dur-1);
+}
+
+.sh-switch:hover,
+.sh-switch[aria-expanded="true"] {
+  border-color: var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.sh-switch .ui-ic {
+  transition: transform var(--dur-1) var(--ease);
+}
+
+.sh-switch[aria-expanded="true"] .ui-ic {
+  transform: rotate(180deg);
+}
+
+.sh-switch-name {
+  display: none;
+}
+
+.sh-menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  width: min(290px, calc(100vw - 16px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--panel-2);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  overflow-y: auto;
+  animation: ui-fade 0.12s ease-out;
+}
+
+.sh-menu[hidden] {
+  display: none;
+}
+
+.sh-menu-group + .sh-menu-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.sh-menu-title {
+  display: block;
+  padding: 6px 10px 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sh-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--ctl-md);
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.sh-menu-item > span {
+  flex: 1;
+}
+
+.sh-menu-item > .ui-ic:first-child {
+  color: var(--muted);
+}
+
+.sh-menu-item:hover,
+.sh-menu-item:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.sh-menu-item:focus-visible {
+  outline-offset: -2px;
+}
+
+.sh-menu-item[aria-current],
+.sh-menu-item[aria-current] > .ui-ic:first-child {
+  color: var(--accent);
+}
+
+/* ---------- cuerpo ---------- */
+.sh-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+}
+
+.sh-root--full .sh-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* La herramienta pone sus propios márgenes. */
+.sh-root--full .sh-stage {
+  padding: 0;
+}
+
+.sh-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.sh-panel {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface-panel);
+}
+
+.sh-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 16px 22px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.sh-grip {
+  display: none;
+}
+
+@media (max-width: 1180px) and (min-width: 761px) {
+  .sh-body {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+/* Celular: no scrollea la página. Lienzo fijo arriba y panel como hoja. */
+@media (max-width: 760px) {
+  #app:has(> .sh-root) {
+    min-height: 0;
+  }
+
+  .sh-root {
+    flex: none;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .sh-bar {
+    height: 52px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .sh-bar-left {
+    gap: 4px;
+  }
+
+  .sh-home {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+
+  .sh-home span {
+    display: none;
+  }
+
+  /* El nombre corto va en el selector; el <h1> queda para lectores de pantalla. */
+  .sh-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    clip-path: inset(50%);
+  }
+
+  .sh-switch {
+    height: 40px;
+    margin-left: 0;
+    padding: 0 8px;
+    color: var(--text);
+  }
+
+  .sh-switch-name {
+    display: inline;
+  }
+
+  .sh-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .sh-actions .ui-btn {
+    height: 40px;
+  }
+
+  .sh-actions .ui-btn-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sh-actions .sh-collapses,
+  .sh-actions .ui-btn--icon {
+    flex: none;
+    width: 40px;
+    padding: 0;
+  }
+
+  .sh-actions .sh-collapses .ui-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .sh-body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sh-stage {
+    flex: none;
+    height: 50dvh;
+    padding: var(--sp-2);
+    transition: height 0.25s var(--ease);
+  }
+
+  .is-sheet-open .sh-stage {
+    height: 26dvh;
+  }
+
+  .sh-root--full .sh-stage {
+    flex: 1;
+    height: auto;
+    padding: 0;
+  }
+
+  /* Herramientas que todavía usan el .stage viejo adentro del armazón. */
+  .sh-stage.stage {
+    overflow: auto;
+    padding: var(--sp-3);
+    gap: var(--sp-2);
+  }
+
+  .sh-stage.stage .pa-stage {
+    min-height: 0;
+  }
+
+  .sh-stage.stage .info {
+    margin-top: 0;
+  }
+
+  .sh-panel {
+    flex: 1;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+
+  .sh-panel-scroll {
+    padding: 4px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+    overscroll-behavior: contain;
+  }
+
+  .sh-grip {
+    flex: none;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    box-shadow: none;
+    touch-action: none;
+  }
+
+  .sh-grip:hover,
+  .sh-grip:active {
+    box-shadow: none;
+    transform: none;
+  }
+
+  .sh-grip-bar {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .sh-grip .ui-ic {
+    position: absolute;
+    right: 14px;
+    transform: rotate(180deg);
+    transition: transform 0.25s var(--ease);
+  }
+
+  .is-sheet-open .sh-grip .ui-ic {
+    transform: none;
+  }
+}
+
+/* Pantallas de 400px o menos: la acción principal con ícono también se achica. */
+@media (max-width: 400px) {
+  .sh-actions .ui-btn--primary:has(.ui-ic) {
+    flex: none;
+    width: 44px;
+    padding: 0;
+  }
+
+  .sh-actions .ui-btn--primary:has(.ui-ic) .ui-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+@media (pointer: coarse) and (max-width: 760px) {
+  .sh-bar .sh-home,
+  .sh-bar .sh-switch,
+  .sh-bar .ui-btn,
+  .sh-grip {
+    min-height: 44px;
+  }
+
+  .sh-bar .sh-home,
+  .sh-bar .sh-switch,
+  .sh-actions .sh-collapses,
+  .sh-actions .ui-btn--icon {
+    min-width: 44px;
+  }
+}
+
+/* ===================== armazón viejo ===================== */
 .tool-reticulas,
 .tool-color,
 .tool-pixelart,
