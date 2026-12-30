@@ -53,14 +53,32 @@ const RAW: number[][][] = [
   ],
 ];
 
+// Nombre de cada paleta, en el mismo orden que RAW (el id depende de la posición).
+const TITLES = [
+  'Tierra y musgo',
+  'Atardecer marino',
+  'Arcade neón',
+  'Noche de brujas',
+  'Rojo y grafito',
+  'Caramelos',
+  'Rosa viejo',
+  'Jardín pastel',
+  'Aventura retro',
+  'Témperas',
+  'Laguna',
+  'Rosa y petróleo',
+];
+
 export interface NamedPalette {
   id: string;
-  name: string;
+  title: string; // nombre solo
+  name: string; // nombre + cantidad de colores, para listas
   colors: string[]; // HEX en mayúsculas
 }
 
 export const PALETTES: NamedPalette[] = RAW.map((cols, i) => ({
   id: `p${i}`,
-  name: `Paleta ${i + 1} · ${cols.length} colores`,
+  title: TITLES[i],
+  name: `${TITLES[i]} · ${cols.length} colores`,
   colors: cols.map(([r, g, b]) => rgbToHex(r, g, b).toUpperCase()),
 }));
