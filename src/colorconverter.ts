@@ -608,6 +608,7 @@ export function mountColorConverter(app: HTMLElement): () => void {
     const empty = store.active().colors.length === 0;
     shell.action('pixel').disabled = empty;
     shell.action('ase').disabled = empty;
+    renderHeroName(); // pudo cambiar el nombre de este color, o la paleta
     if (panelTabs.active() === 'contraste') renderContrast();
   }
 
@@ -657,6 +658,14 @@ export function mountColorConverter(app: HTMLElement): () => void {
 
   // skip: grupo que se está editando; sus campos NO se reescriben (CMYK↔RGB no
   // es inyectivo, así que re-derivarlos pisaría lo que se está tipeando).
+  /** El nombre grande: el que el usuario le puso a ese color en la paleta
+   *  activa o, si no está ahí o no tiene nombre, el más parecido. */
+  function renderHeroName(): void {
+    const hex = currentHex().toLowerCase();
+    const own = store.active().colors.find((c) => c.hex.toLowerCase() === hex && c.name);
+    heroName.textContent = own?.name ?? nearestColorName(model.rgb);
+  }
+
   function renderAll(skip?: EditGroup): void {
     const { rgb, hsl, cmyk, oklch } = model;
     const hex = currentHex();
@@ -668,7 +677,7 @@ export function mountColorConverter(app: HTMLElement): () => void {
     }
     hero.style.setProperty('--c', hex);
     hero.style.color = formatHex(bestTextColor(rgb));
-    heroName.textContent = nearestColorName(rgb);
+    renderHeroName();
     for (const row of formatRows) row.set();
     cssBox.hidden = cssText() === hex; // sólo si el color tiene nombre CSS exacto
 
