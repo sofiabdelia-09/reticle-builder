@@ -59,16 +59,20 @@
 .dtf-sum {
   position: sticky;
   z-index: var(--z-hud);
-  top: 0;
+  top: calc(-1 * var(--panel-pad-top));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px var(--sp-3);
-  margin: 0 -16px;
-  padding: 0 var(--sp-4) var(--sp-3);
+  margin: calc(-1 * var(--panel-pad-top)) calc(-1 * var(--panel-pad-right)) 0 calc(-1 * var(--panel-pad-left));
+  padding: var(--panel-pad-top) var(--panel-pad-right) var(--sp-3) var(--panel-pad-left);
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-  box-shadow: 0 -16px 0 var(--panel); /* tapa el padding del panel: ahí se vería pasar la lista */
+}
+
+/* Acá lo fijo es el resumen: las pestañas se van con el contenido. */
+.sh-panel > .sh-panel-scroll > .dtf-sum + .ui-tabs > .ui-tablist {
+  position: static;
 }
 
 .dtf-sum p {
@@ -306,9 +310,7 @@
 /* ---------- celular ---------- */
 @media (max-width: 760px) {
   .dtf-sum {
-    margin: 0 -14px;
-    padding: var(--sp-1) 14px var(--sp-2);
-    box-shadow: 0 -4px 0 var(--panel);
+    padding-bottom: var(--sp-2);
   }
 
   .dtf-sheets {

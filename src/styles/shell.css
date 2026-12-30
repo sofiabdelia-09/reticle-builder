@@ -102,10 +102,29 @@
 .sh-panel-scroll {
   flex: 1;
   min-height: 0;
-  padding: 16px 16px 22px;
+  /* Lo que se pega arriba o llega a los bordes compensa el relleno con estas. */
+  --panel-pad-top: 16px;
+  --panel-pad-left: 16px;
+  --panel-pad-right: 10px; /* menos que a la izquierda: al lado va el canal de la barra */
+  padding: var(--panel-pad-top) var(--panel-pad-right) 22px var(--panel-pad-left);
   overflow-y: auto;
+  scrollbar-gutter: stable; /* que el contenido no se corra cuando aparece la barra */
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+
+/* Las pestañas quedan a la vista al bajar. `top: 0` las pegaría debajo del relleno
+   del panel y por ahí se vería pasar el contenido: suben hasta el borde y lo cubren
+   de lado a lado. */
+.sh-panel > .sh-panel-scroll > .ui-tabs > .ui-tablist {
+  position: sticky;
+  top: calc(-1 * var(--panel-pad-top));
+  z-index: var(--z-hud);
+  margin-right: calc(-1 * var(--panel-pad-right));
+  margin-left: calc(-1 * var(--panel-pad-left));
+  padding-right: var(--panel-pad-right);
+  padding-left: var(--panel-pad-left);
+  background: var(--panel);
 }
 
 .sh-grip {
@@ -202,7 +221,10 @@
   }
 
   .sh-panel-scroll {
-    padding: 4px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+    --panel-pad-top: 4px;
+    --panel-pad-left: 14px;
+    --panel-pad-right: 14px;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
     overscroll-behavior: contain;
   }
 
