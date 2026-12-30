@@ -1,1263 +1,900 @@
+import { designCard } from './dtfcard.ts';
+import type { Card } from './dtfcard.ts';
+import { costByDesign } from './dtfcost.ts';
+import { ExportCancelled, exportFiles } from './dtfexport.ts';
+import { describeFill, suggestFill } from './dtffill.ts';
+import type { FillSuggestion } from './dtffill.ts';
+import { ACCEPT, readDesign } from './dtfload.ts';
+import type { DesignSource } from './dtfload.ts';
 import {
-  freeRects,
-  pack,
-  packWithin,
-  rollLowerBound,
-  type FreeRect,
-  type PackItem,
-  type PackOptions,
-  type PackResult,
-  type Placement,
-  type Sheet,
-} from './dtfpack.ts';
-import { readPngDpi, setPngDpi } from './pngdpi.ts';
-import { canStreamPng, encodePng } from './pngstream.ts';
+  MAX_QTY, artOf, billMode, billedUnits, chooseLayout, crossingPieces, exportDpi, fmtEs, fmtMoney, isBilledRoll,
+  isSplit, joinedJob, optionsKey, packItems, packOptions, parseKept, parseSettings, partCount, partJobs, partWord,
+  plural, sheetLength, summarize, takeSnapshot, toSaved, totalCost,
+} from './dtfmodel.ts';
+import type { Design, KeptLayout, Settings } from './dtfmodel.ts';
+import { chooseOrder, missingText } from './dtforders.ts';
+import { freeRects, pack, rollLowerBound } from './dtfpack.ts';
+import type { FreeRect, PackItem, PackOptions, PackResult } from './dtfpack.ts';
+import { sheetCanvas } from './dtfpreview.ts';
+import { clearPrint, printSummary } from './dtfprint.ts';
+import { FREE_MIN_SIDE, buildSettings } from './dtfsettings.ts';
+import type { Change } from './dtfsettings.ts';
+import { loadOrder, newId, saveOrder } from './dtfstore.ts';
+import type { SavedOrder } from './dtfstore.ts';
+import { packWithinAsync } from './dtfworker.ts';
+import type { PackJob } from './dtfworker.ts';
+import { stageHandoff, takeHandoff } from './handoff.ts';
+import { getTool } from './tools.ts';
+import { button, group, hint, progress, tabs, textRow } from './ui/controls.ts';
+import { alertDialog, confirmDialog } from './ui/dialog.ts';
+import { el } from './ui/dom.ts';
+import { createDropzone } from './ui/dropzone.ts';
 import { mountShell } from './ui/shell.ts';
-import type { Button } from './ui/controls.ts';
+import { toast } from './ui/toast.ts';
+import type { ToastOptions } from './ui/toast.ts';
 
-// Optimizador DTF: se define la plancha, se cargan diseños PNG con su tamaño
-// real y la cantidad de copias, y la herramienta los acomoda ocupando el menor
-// espacio posible. Exporta cada plancha como PNG transparente a tamaño real.
+// Optimizador DTF: se define la plancha, se cargan diseños con su tamaño real y
+// la cantidad de copias, y la herramienta los acomoda ocupando el menor espacio
+// posible. Acá vive el estado y el ida y vuelta entre las partes: la cuenta está
+// en dtfmodel/dtfpack/dtffill, el panel en dtfcard/dtfsettings y la salida en
+// dtfexport/dtfprint.
 
 const SETTINGS_KEY = 'dt-dtf-settings';
-const PRINT_DPI = 300;
-// Exportación. Por defecto sale a 300 DPI, lo que piden las imprentas: una
-// mesa de 58 × 100 cm son 6850 × 11811 px, igual que un documento nuevo de
-// esa medida en Photoshop. A 300 DPI un cm son 118,11 px, así que el ancho
-// queda a un tercio de píxel de los 58 cm (57,997): es lo más cerca posible.
-// La opción "Medida exacta" exporta a 120 px por cm (304,8 DPI), donde
-// cualquier medida en milímetros cae en píxeles enteros.
-const EXACT_PX_PER_CM = 120;
-const CM_PER_IN = 2.54;
-const EXPORT_MAX_DIM = 16000; // tope por lado de un canvas (px)
-const EXPORT_MAX_AREA = 250e6; // tope de píxeles totales de un canvas
-const TRIM_SCAN_PIXELS = 4e6; // resolución a la que se busca el borde transparente
-const MAX_QTY = 999;
-const FREE_MIN_SIDE = 3; // cm: huecos más angostos que esto no se muestran
+const CURRENT_KEY = 'dt-dtf-current'; // id del pedido abierto
 const FREE_MAX = 8; // máximo de espacios libres que se marcan por plancha
-const STRIP_ROWS = 512; // filas por franja al exportar por partes
-const STREAM_MAX_WIDTH = 16000; // ancho máximo en px de una franja
 const IMPROVE_DELAY_MS = 250; // espera sin cambios antes de la búsqueda intensiva
 const IMPROVE_BUDGET_MS = 500; // tiempo máximo de búsqueda por cada metro a ganar
+const SUGGEST_DELAY_MS = 600; // espera antes de buscar con qué llenar lo que sobra
+const SUGGEST_BUDGET_MS = 200;
+const SUGGEST_MAX = 3;
+const SAVE_DELAY_MS = 1500; // guardar reescribe las imágenes: se espera una pausa
+const KEPT_MAX = 6;
 
-interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+// El guardado puede seguir después de salir de la herramienta: al volver a
+// entrar hay que esperarlo para no leer el pedido anterior.
+let lastSave: Promise<unknown> = Promise.resolve();
+
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
-interface Design {
-  id: string;
-  name: string;
-  img: HTMLImageElement;
-  url: string; // objectURL de la imagen (se libera al quitarla)
-  full: Box; // la imagen entera, en px
-  trim: Box; // caja del contenido no transparente, en px
-  cmPerPx: number; // escala de impresión (2.54 / DPI efectivo)
-  qty: number;
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* sin lugar o sin permiso: se sigue sin guardar */
+  }
 }
-
-interface Settings {
-  width: number; // cm
-  auto: boolean; // rollo: el largo se ajusta al contenido
-  height: number; // cm (cuando no es rollo)
-  bill: boolean; // rollo: se cobra por tramos enteros (metros)
-  billCm: number; // largo de cada tramo de cobro, en cm
-  split: boolean; // cada tramo es una plancha aparte (las piezas no cruzan de un metro al otro)
-  price: number; // precio por metro / tramo / plancha (0 = sin cargar)
-  gapMm: number;
-  marginMm: number;
-  rotate: boolean;
-  trim: boolean;
-  light: boolean; // fondo claro en la vista previa
-  showFree: boolean; // marcar los espacios en blanco con su tamaño
-  exact: boolean; // exportar a 120 px/cm (medida exacta) en vez de 300 DPI
-}
-
-const DEFAULTS: Settings = {
-  width: 58,
-  auto: true,
-  height: 100,
-  bill: true,
-  billCm: 100,
-  split: false,
-  price: 0,
-  gapMm: 5,
-  marginMm: 5,
-  rotate: true,
-  trim: true,
-  light: true,
-  showFree: true,
-  exact: false,
-};
-
-const TEMPLATE = `
-        <div id="dtf-stage" class="pa-stage pa-zoomed">
-          <div class="pa-empty" id="dtf-empty">
-            <p>Cargá tus diseños en PNG (o arrastralos acá) para armar la plancha.</p>
-          </div>
-          <div class="dtf-sheets" id="dtf-sheets" hidden></div>
-        </div>
-        <p id="dtf-info" class="info"></p>`;
-
-const round1 = (v: number): number => Math.round(v * 10) / 10;
-const fmt = (v: number): string => String(round1(v));
-const fmtEs = (v: number): string => fmt(v).replace('.', ',');
 
 function loadSettings(): Settings {
-  const s = { ...DEFAULTS };
   try {
-    const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Record<string, unknown> | null;
-    if (raw) {
-      for (const k of ['width', 'height', 'billCm', 'price', 'gapMm', 'marginMm'] as const) {
-        const v = raw[k];
-        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) s[k] = v;
-      }
-      for (const k of ['auto', 'bill', 'split', 'rotate', 'trim', 'light', 'showFree', 'exact'] as const) {
-        if (typeof raw[k] === 'boolean') s[k] = raw[k] as boolean;
-      }
-      if (!(s.width > 0)) s.width = DEFAULTS.width;
-      if (!(s.height > 0)) s.height = DEFAULTS.height;
-      if (!(s.billCm > 0)) s.billCm = DEFAULTS.billCm;
-    }
+    return parseSettings(JSON.parse(readStorage(SETTINGS_KEY) ?? 'null'));
   } catch {
-    /* configuración corrupta: se usan los valores por defecto */
+    return parseSettings(null);
   }
-  return s;
 }
 
-// Caja del contenido visible (alfa > umbral). Se busca sobre una copia reducida
-// si la imagen es muy grande, y se agranda un píxel de esa copia por las dudas.
-function contentBox(img: HTMLImageElement, w: number, h: number): Box {
-  const s = Math.min(1, Math.sqrt(TRIM_SCAN_PIXELS / (w * h)));
-  const cw = Math.max(1, Math.round(w * s));
-  const ch = Math.max(1, Math.round(h * s));
-  const c = document.createElement('canvas');
-  c.width = cw;
-  c.height = ch;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(img, 0, 0, cw, ch);
-  const d = ctx.getImageData(0, 0, cw, ch).data;
-  let minX = cw;
-  let minY = ch;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < ch; y++) {
-    for (let x = 0; x < cw; x++) {
-      if (d[(y * cw + x) * 4 + 3] > 8) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  if (maxX < 0) return { x: 0, y: 0, w, h }; // toda transparente: no se recorta
-  const pad = s < 1 ? 1 : 0;
-  const x0 = Math.max(0, Math.floor((minX - pad) / s));
-  const y0 = Math.max(0, Math.floor((minY - pad) / s));
-  const x1 = Math.min(w, Math.ceil((maxX + 1 + pad) / s));
-  const y1 = Math.min(h, Math.ceil((maxY + 1 + pad) / s));
-  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
-}
-
-let idSeq = 0;
+const defaultName = (): string =>
+  `Pedido ${new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'numeric' }).format(new Date())}`;
 
 export function mountDtf(app: HTMLElement): () => void {
+  const settings = loadSettings();
+  const designs: Design[] = [];
+  const cards = new Map<string, Card>();
+  const urls = new Set<string>(); // se liberan al cambiar de pedido o salir: antes, "Deshacer" las necesita
+  let order = { id: newId(), name: defaultName(), client: '' };
+  let result: PackResult = { sheets: [], unplaced: [] };
+  let disposed = false;
+  let ready = false; // ya se recuperó el pedido guardado
+  let locked = false; // exportando o cambiando de pedido
+
+  // ====================== pantalla ======================
   const shell = mountShell(app, {
     toolId: 'dtf',
     actions: [
-      { id: 'parts', label: 'Descargar por metro', icon: 'stack', title: 'Un PNG por cada metro, a tamaño real exacto', hidden: true },
-      { id: 'all', label: 'Exportar PNG', icon: 'download', variant: 'primary', title: 'PNG transparente a tamaño real exacto' },
+      { id: 'orders', label: 'Mis pedidos', icon: 'file', variant: 'ghost', disabled: true, onClick: () => void openOrders() },
+      { id: 'parts', label: 'Descargar por metro', icon: 'stack', hidden: true, onClick: () => void runExport('parts') },
+      { id: 'all', label: 'Exportar PNG', icon: 'download', variant: 'primary', disabled: true, onClick: () => void runExport('all') },
     ],
     onStageResize: () => renderSheets(),
   });
-  shell.stage.classList.add('stage');
-  shell.stage.innerHTML = TEMPLATE;
 
-  const stage = app.querySelector<HTMLElement>('#dtf-stage')!;
-  const empty = app.querySelector<HTMLElement>('#dtf-empty')!;
-  const sheetsEl = app.querySelector<HTMLElement>('#dtf-sheets')!;
-  const info = app.querySelector<HTMLElement>('#dtf-info')!;
-  const controls = shell.panel;
-  const exportBtn = shell.action('all');
-  const exportPartsBtn = shell.action('parts');
+  const canvas = el('div', 'ui-canvas dtf-stage');
+  const scroller = el('div', 'dtf-scroll');
+  scroller.tabIndex = 0; // para recorrer un rollo largo con el teclado
+  scroller.setAttribute('role', 'region');
+  scroller.setAttribute('aria-label', 'Vista previa de la plancha');
+  const sheetsEl = el('div', 'dtf-sheets');
+  scroller.append(sheetsEl);
+  const spinner = el('div', 'ui-spinner');
+  spinner.setAttribute('role', 'status');
+  spinner.setAttribute('aria-label', 'Abriendo tu pedido');
+  const info = el('p', 'ui-hud ui-hud--bottom ui-hud--info');
+  const drop = createDropzone({
+    title: 'Arrastrá tus diseños',
+    text: 'PNG con fondo transparente. Cada uno entra a su tamaño real; después elegís la medida y las copias.',
+    buttonLabel: 'Elegir diseños',
+    accept: ACCEPT,
+    multiple: true,
+    target: canvas,
+    onFiles: (files) => {
+      if (locked) notify('Esperá a que termine para agregar diseños.');
+      else void addDesigns(files.map((f) => ({ name: f.name, blob: f })));
+    },
+    onReject: () => notify('Sólo se pueden cargar imágenes PNG, WebP o JPG.', { kind: 'error' }),
+  });
+  canvas.append(scroller, drop.el, spinner, info);
+  shell.stage.append(canvas);
 
-  const settings = loadSettings();
-  const designs: Design[] = [];
-  let result: PackResult = { sheets: [], unplaced: [] };
-  let disposed = false;
+  // ---- resumen fijo ----
+  const sum = el('section', 'dtf-sum');
+  sum.setAttribute('aria-label', 'Resumen del pedido');
+  const sumMain = el('p', 'dtf-sum-main');
+  const sumTip = el('p', 'dtf-sum-tip');
+  const sumPrice = button({
+    label: 'Cargar el precio',
+    variant: 'link',
+    onClick: () => {
+      pages.setActive('ajustes');
+      shell.setSheetOpen(true);
+      pane.focusPrice();
+    },
+  });
+  sum.append(sumMain, sumPrice, sumTip);
 
-  function saveSettings(): void {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch {
-      /* sin lugar en localStorage: no se guarda */
-    }
+  // ---- pestaña Diseños ----
+  const addBtn = button({ label: 'Agregar diseños', icon: 'plus', size: 'lg', onClick: () => drop.open() });
+  addBtn.classList.add('ui-btn--wide');
+  const list = el('div', 'dtf-list');
+  const fillBody = el('div', 'dtf-fill');
+  const fillGroup = group('Llenar lo que ya pagaste', [fillBody]);
+  fillGroup.hidden = true;
+  const nameField = textRow({
+    label: 'Nombre', value: order.name, maxLength: 80,
+    onChange: (v) => {
+      order.name = v.trim() || defaultName();
+      touch();
+    },
+  });
+  const clientField = textRow({
+    label: 'Cliente', value: '', placeholder: 'Opcional', maxLength: 80,
+    onChange: (v) => {
+      order.client = v.trim();
+      touch();
+    },
+  });
+  const saveState = hint('');
+  saveState.setAttribute('role', 'status');
+  const printBtn = button({ label: 'Imprimir resumen', icon: 'file', size: 'sm', onClick: () => void print() });
+  const newBtn = button({ label: 'Pedido nuevo', icon: 'plus', size: 'sm', onClick: () => void switchOrder({ action: 'new' }) });
+  const orderButtons = el('div', 'ui-btn-row');
+  orderButtons.append(printBtn, newBtn);
+  const designsTab = el('div');
+  designsTab.append(
+    group('Diseños', [addBtn, list]),
+    fillGroup,
+    group('Pedido', [nameField, clientField, saveState, orderButtons]),
+  );
+
+  // ---- pestaña Ajustes ----
+  const pane = buildSettings(settings, onSettings);
+  const pages = tabs<'disenos' | 'ajustes'>({
+    label: 'Secciones del panel',
+    tabs: [
+      { id: 'disenos', label: 'Diseños', icon: 'image', content: designsTab },
+      { id: 'ajustes', label: 'Ajustes', icon: 'ruler', content: pane.el },
+    ],
+  });
+  shell.panel.append(sum, pages);
+
+  // Los avisos con "Deshacer" no pueden sobrevivir a la herramienta.
+  const openToasts: Array<() => void> = [];
+  function notify(text: string, opts?: ToastOptions): void {
+    openToasts.push(toast(text, opts));
   }
 
-  // ---- geometría de un diseño ----
-  const srcBox = (d: Design): Box => (settings.trim ? d.trim : d.full);
-  const sizeCm = (d: Design): { w: number; h: number } => {
-    const b = srcBox(d);
-    return { w: b.w * d.cmPerPx, h: b.h * d.cmPerPx };
-  };
-  const dpiOf = (d: Design): number => CM_PER_IN / d.cmPerPx;
+  function onSettings(change: Change): void {
+    writeStorage(SETTINGS_KEY, JSON.stringify(settings));
+    touch();
+    if (change === 'layout') requestLayout();
+    else if (change === 'view') renderSheets();
+    else renderAll();
+  }
 
   // ====================== acomodo ======================
   let rafId = 0;
+  let improveTimer = 0;
+  let improveJob: PackJob | null = null;
+  let improving: Promise<void> | null = null;
+  let layoutSeq = 0;
+  let wakeImprove: () => void = () => {};
+  let suggestTimer = 0;
+  let suggestPending = false; // le tocaba a las sugerencias, pero se estaba exportando
+  // Acomodos ya logrados, del más viejo al más nuevo (ver `chooseLayout`).
+  let kept: KeptLayout[] = [];
+  const searched = new Set<string>(); // pedidos en los que ya se buscó un metro menos
+
   function requestLayout(): void {
-    if (rafId) return;
-    rafId = requestAnimationFrame(() => {
-      rafId = 0;
-      layout();
-    });
+    if (!rafId) rafId = requestAnimationFrame(layout);
   }
 
-  // ---- cobro por tramos (metros enteros) ----
-  // rollo continuo cobrado por tramos
-  const billing = (): boolean => settings.auto && settings.bill && !settings.split;
-  // cada tramo es una plancha aparte: se acomoda como planchas de largo fijo
-  const splitMode = (): boolean => settings.auto && settings.bill && settings.split;
-  const unitWord = (n: number): string =>
-    settings.billCm === 100 ? (n === 1 ? 'metro' : 'metros') : `tramo${n === 1 ? '' : 's'} de ${fmtEs(settings.billCm)} cm`;
-
-  // Costo de lo armado según cómo se cobra: por tramo entero, por plancha de
-  // largo fijo, o proporcional al largo (precio por metro) en rollo sin tramos.
-  const priceLabel = (): string => {
-    if (!settings.auto) return 'Precio por plancha';
-    if (settings.bill && settings.billCm !== 100) return 'Precio por tramo';
-    return 'Precio por metro';
-  };
-  function totalCost(): number | null {
-    if (!(settings.price > 0) || !result.sheets.length) return null;
-    if (splitMode() || !settings.auto) return result.sheets.length * settings.price;
-    const used = result.sheets[0].height;
-    return billing() ? billedUnits(used) * settings.price : (used / 100) * settings.price;
+  function keep(res: PackResult): void {
+    const options = optionsKey(settings);
+    kept = [...kept.filter((k) => k.result !== res), { options, result: res }].slice(-KEPT_MAX);
   }
-  const money = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
-  const fmtMoney = (v: number): string => `$ ${money.format(v)}`;
-  let renderCost = (): void => {};
-  // tramos que se cobran por un largo usado (mínimo uno)
-  const billedUnits = (used: number): number => Math.max(1, Math.ceil((used - 1e-6) / settings.billCm));
-  // largo de la plancha tal como se muestra y se exporta: con cobro por
-  // tramos, el rollo se completa hasta el tramo entero (ese espacio ya se paga)
-  const sheetLength = (sheet: Sheet): number =>
-    billing() ? billedUnits(sheet.height) * settings.billCm : sheet.height;
 
-  let improveTimer: number | null = null;
-  let improving = false;
+  function stopSearch(): void {
+    layoutSeq++;
+    clearTimeout(improveTimer);
+    wakeImprove(); // el que espera a `improving` no queda colgado
+    clearTimeout(suggestTimer);
+    suggestPending = false;
+    improveJob?.cancel();
+    improveJob = null;
+    improving = null;
+  }
 
   function layout(): void {
-    if (improveTimer != null) {
-      clearTimeout(improveTimer);
-      improveTimer = null;
-    }
-    improving = false;
-    const items: PackItem[] = [];
-    for (const d of designs) {
-      const { w, h } = sizeCm(d);
-      for (let i = 0; i < d.qty; i++) items.push({ id: d.id, w, h });
-    }
-    const opts: PackOptions = {
-      width: settings.width,
-      height: splitMode() ? settings.billCm : settings.auto ? null : settings.height,
-      gap: settings.gapMm / 10,
-      margin: settings.marginMm / 10,
-      rotate: settings.rotate,
-    };
-    result = pack(items, opts);
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+    stopSearch();
+    showSuggestions([]);
+    const items = packItems(designs, settings);
+    const opts = packOptions(settings);
+    result = kept.reduce((best, k) => chooseLayout(settings, items, best, k), pack(items, opts));
 
     // Con cobro por metro, lo que importa es no pasar al metro siguiente. Si
     // el acomodo rápido usa más tramos que el mínimo teórico, se busca con
-    // más esfuerzo (en diferido, para no trabar mientras se tipea) uno que
-    // entre en un tramo menos.
-    const sheet = result.sheets[0];
-    if (billing() && sheet && !result.unplaced.length) {
-      const minUnits = billedUnits(rollLowerBound(items, opts));
-      if (billedUnits(sheet.height) > minUnits) {
-        improving = true;
-        improveTimer = window.setTimeout(() => {
-          improveTimer = null;
-          let units = billedUnits(result.sheets[0].height);
-          while (units > minUnits) {
-            const better = packWithin(items, opts, (units - 1) * settings.billCm, IMPROVE_BUDGET_MS);
-            if (!better) break;
-            result = better;
-            units = billedUnits(better.sheets[0].height);
-          }
-          improving = false;
-          renderSheets();
-          renderSummary();
-        }, IMPROVE_DELAY_MS);
-      }
+    // más esfuerzo (en un worker) uno que entre en un tramo menos.
+    const used = result.sheets[0]?.height;
+    const key = JSON.stringify([optionsKey(settings), settings.trim, designs.map((d) => [d.id, d.qty, d.cmPerPx])]);
+    if (isBilledRoll(settings) && used !== undefined && !searched.has(key)) {
+      const minUnits = billedUnits(settings, rollLowerBound(items, opts));
+      if (billedUnits(settings, used) > minUnits) improving = improve(items, opts, minUnits, key);
     }
-    renderSheets();
-    renderSummary();
+    if (!improving) settled();
+    renderAll();
   }
 
-  // ====================== vista previa ======================
-  const byId = (id: string): Design | undefined => designs.find((d) => d.id === id);
+  async function improve(items: PackItem[], opts: PackOptions, minUnits: number, key: string): Promise<void> {
+    const seq = layoutSeq;
+    await new Promise<void>((resolve) => {
+      wakeImprove = resolve;
+      improveTimer = window.setTimeout(resolve, locked ? 0 : IMPROVE_DELAY_MS);
+    });
+    try {
+      for (let n = billedUnits(settings, result.sheets[0].height) - 1; seq === layoutSeq && n >= minUnits; ) {
+        improveJob = packWithinAsync(items, opts, n * settings.billCm, IMPROVE_BUDGET_MS);
+        const better = await improveJob.promise;
+        if (seq !== layoutSeq || !better) break;
+        result = better;
+        n = billedUnits(settings, better.sheets[0].height) - 1;
+      }
+    } catch {
+      /* falló la búsqueda: queda el acomodo rápido, que es válido */
+    }
+    if (seq !== layoutSeq) return; // cambió algo: ya hay otro acomodo en marcha
+    improveJob = null;
+    improving = null;
+    searched.add(key);
+    settled();
+    renderAll();
+  }
 
-  // Dibuja una pieza en un contexto cuya unidad ya es `k` px por cm.
-  function drawPlacement(ctx: CanvasRenderingContext2D, p: Placement, k: number): void {
-    const d = byId(p.id);
-    if (!d) return;
-    const b = srcBox(d);
-    // La caja se ajusta a píxeles enteros: así un diseño que va a su tamaño
-    // original se copia píxel a píxel, sin el desenfoque de caer a mitad de
-    // un píxel, y su medida impresa queda exacta (error < medio píxel).
-    const x0 = Math.round(p.x * k);
-    const y0 = Math.round(p.y * k);
-    const pw = Math.max(1, Math.round(p.w * k));
-    const ph = Math.max(1, Math.round(p.h * k));
-    ctx.save();
-    ctx.translate(x0 + pw / 2, y0 + ph / 2);
-    // tamaño sin girar: si está girada, los lados de la caja van invertidos
-    const w = p.rotated ? ph : pw;
-    const h = p.rotated ? pw : ph;
-    if (p.rotated) ctx.rotate(Math.PI / 2);
-    ctx.drawImage(d.img, b.x, b.y, b.w, b.h, -w / 2, -h / 2, w, h);
-    ctx.restore();
+  // El acomodo ya no va a cambiar solo.
+  function settled(): void {
+    if (!result.sheets.length) return;
+    keep(result);
+    if (touched) markDirty(); // el pedido se guarda con este acomodo
+    suggestTimer = window.setTimeout(suggest, SUGGEST_DELAY_MS);
+  }
+
+  function suggest(): void {
+    suggestPending = locked;
+    if (locked) return;
+    const billCm = isBilledRoll(settings) ? settings.billCm : 0;
+    showSuggestions(suggestFill(packItems(designs, settings), result, packOptions(settings), billCm, SUGGEST_BUDGET_MS));
+  }
+
+  // ====================== relleno ======================
+  const nameOf = (id: string): string => designs.find((d) => d.id === id)?.name ?? 'diseño';
+
+  function showSuggestions(found: FillSuggestion[]): void {
+    const limit = {
+      metro: `sin pasar al ${partWord(settings)} siguiente`,
+      largo: 'sin usar más largo',
+      plancha: 'sin sumar otra plancha',
+    }[billMode(settings)];
+    fillGroup.hidden = !found.length;
+    fillBody.replaceChildren(
+      ...found.slice(0, SUGGEST_MAX).map((s) => {
+        const row = el('div', 'ui-card dtf-fill-row');
+        const text = el('div');
+        text.append(el('p', undefined, `${describeFill(s, nameOf, limit)}.`));
+        if (s.moves) text.append(hint('Cambia de lugar piezas que ya están acomodadas.'));
+        row.append(text, button({ label: 'Sumar', size: 'sm', onClick: () => applySuggestion(s) }));
+        return row;
+      }),
+    );
+  }
+
+  function applySuggestion(s: FillSuggestion): void {
+    const before = new Map(designs.map((d) => [d.id, d.qty]));
+    for (const { id, count } of s.add) {
+      const d = designs.find((x) => x.id === id);
+      if (d) d.qty = Math.min(MAX_QTY, d.qty + count);
+    }
+    // el acomodo de la sugerencia entra seguro; uno nuevo podría no lograrlo
+    keep(s.result);
+    touch();
+    layout();
+    addBtn.focus(); // el botón "Sumar" ya no está
+    notify(`Sumaste ${plural(s.add.reduce((n, a) => n + a.count, 0), 'copia')}.`, {
+      kind: 'ok',
+      action: {
+        label: 'Deshacer',
+        onClick: () => {
+          if (disposed || locked) return;
+          for (const { id } of s.add) {
+            const d = designs.find((x) => x.id === id);
+            if (d) d.qty = before.get(id) ?? d.qty;
+          }
+          touch();
+          layout();
+        },
+      },
+    });
+  }
+
+  // ====================== vista ======================
+  let free: FreeRect[][] = [];
+
+  function renderAll(): void {
+    renderSheets();
+    renderSummary();
+    renderCards();
+    renderActions();
   }
 
   function renderSheets(): void {
     const has = result.sheets.length > 0;
-    empty.hidden = designs.length > 0;
-    sheetsEl.hidden = !has;
-    sheetsEl.innerHTML = '';
-    exportBtn.disabled = !has;
-    renderExportButtons();
-    renderExportHint();
-    if (!has) {
-      freeBySheet = [];
-      renderFreeList();
-      return;
-    }
+    drop.el.hidden = !ready || designs.length > 0;
+    spinner.hidden = ready;
+    scroller.hidden = !has;
+    free = has && settings.showFree
+      ? result.sheets.map((sheet) =>
+          freeRects(
+            { width: sheet.width, height: sheetLength(settings, sheet), placements: sheet.placements },
+            settings.gapMm / 10, settings.marginMm / 10, FREE_MIN_SIDE, FREE_MAX,
+          ),
+        )
+      : [];
+    pane.update(result, free);
 
-    freeBySheet = [];
-    const availW = Math.max(120, stage.clientWidth - 32);
-    const availH = Math.max(120, stage.clientHeight - 64);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const availW = Math.max(120, scroller.clientWidth - 32);
+    const availH = Math.max(120, scroller.clientHeight - 96);
+    const art = artOf(designs, settings);
     const many = result.sheets.length > 1;
-
-    result.sheets.forEach((sheet, i) => {
-      const length = sheetLength(sheet);
-      // entra entera si queda legible; si no, ocupa el ancho y se scrollea
-      const fitAll = Math.min(availW / sheet.width, availH / length);
-      const k = Math.max(fitAll, Math.min(availW / sheet.width, 7));
-      const cssW = Math.round(sheet.width * k);
-      const cssH = Math.round(length * k);
-
-      const box = document.createElement('div');
-      box.className = 'dtf-sheet';
-      const label = document.createElement('p');
-      label.className = 'dtf-sheet-label';
-      label.textContent =
-        (many || splitMode() ? `${splitMode() ? 'Metro' : 'Plancha'} ${i + 1} de ${result.sheets.length}  ·  ` : '') +
-        `${fmtEs(sheet.width)} × ${fmtEs(length)} cm  ·  ${sheet.placements.length} pieza${sheet.placements.length === 1 ? '' : 's'}`;
-      const canvas = document.createElement('canvas');
-      canvas.className = 'dtf-canvas';
-      canvas.width = Math.max(1, Math.round(cssW * dpr));
-      canvas.height = Math.max(1, Math.round(cssH * dpr));
-      canvas.style.width = `${cssW}px`;
-      canvas.style.height = `${cssH}px`;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = settings.light ? '#eef1ee' : '#161b18';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      const kk = k * dpr;
-      ctx.imageSmoothingQuality = 'high';
-      for (const p of sheet.placements) drawPlacement(ctx, p, kk);
-      // contorno de cada pieza: sólo guía visual, no se exporta
-      ctx.strokeStyle = settings.light ? 'rgba(10, 60, 40, 0.28)' : 'rgba(51, 255, 136, 0.3)';
-      ctx.lineWidth = 1;
-      for (const p of sheet.placements) {
-        ctx.strokeRect(Math.round(p.x * kk) + 0.5, Math.round(p.y * kk) + 0.5, Math.round(p.w * kk), Math.round(p.h * kk));
-      }
-      if (billing()) drawBillingGuides(ctx, sheet, length, kk, dpr);
-      if (settings.showFree) {
-        const free = freeRects(
-          { width: sheet.width, height: length, placements: sheet.placements },
-          settings.gapMm / 10,
-          settings.marginMm / 10,
-          FREE_MIN_SIDE,
-          FREE_MAX,
-        );
-        drawFreeRects(ctx, free, kk, dpr);
-        freeBySheet.push(free);
-      }
-      box.append(label, canvas);
-      sheetsEl.appendChild(box);
-    });
-    renderFreeList();
-  }
-
-  // Espacios en blanco (sólo en la vista): cada uno con su número y, si entra,
-  // su medida. Los números coinciden con la lista del panel.
-  let freeBySheet: FreeRect[][] = [];
-  let renderFreeList = (): void => {};
-
-  function drawFreeRects(ctx: CanvasRenderingContext2D, free: FreeRect[], kk: number, dpr: number): void {
-    const ink = settings.light ? '0, 110, 150' : '34, 211, 238';
-    ctx.save();
-    ctx.font = `600 ${11 * dpr}px system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    free.forEach((f, i) => {
-      const x = f.x * kk;
-      const y = f.y * kk;
-      const w = f.w * kk;
-      const h = f.h * kk;
-      ctx.fillStyle = `rgba(${ink}, 0.12)`;
-      ctx.fillRect(x, y, w, h);
-      ctx.setLineDash([4 * dpr, 3 * dpr]);
-      ctx.strokeStyle = `rgba(${ink}, 0.8)`;
-      ctx.lineWidth = dpr;
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-      ctx.setLineDash([]);
-      ctx.fillStyle = `rgba(${ink}, 1)`;
-      const full = `${i + 1} · ${fmtEs(f.w)} × ${fmtEs(f.h)} cm`;
-      const fitsText = (t: string): boolean => ctx.measureText(t).width + 8 * dpr <= w && 14 * dpr <= h;
-      if (fitsText(full)) {
-        ctx.fillText(full, x + w / 2, y + h / 2);
-      } else if (h > w && ctx.measureText(full).width + 8 * dpr <= h && 14 * dpr <= w) {
-        // hueco angosto y alto: el texto va girado
-        ctx.save();
-        ctx.translate(x + w / 2, y + h / 2);
-        ctx.rotate(Math.PI / 2);
-        ctx.fillText(full, 0, 0);
-        ctx.restore();
-      } else if (fitsText(String(i + 1))) {
-        ctx.fillText(String(i + 1), x + w / 2, y + h / 2);
-      }
-    });
-    ctx.restore();
-  }
-
-  // Guías del cobro por tramos (sólo en la vista): una marca en cada metro,
-  // y la zona libre al final del rollo, que ya está paga.
-  function drawBillingGuides(
-    ctx: CanvasRenderingContext2D,
-    sheet: Sheet,
-    length: number,
-    kk: number,
-    dpr: number,
-  ): void {
-    const w = sheet.width * kk;
-    const ink = settings.light ? '10, 60, 40' : '51, 255, 136';
-    ctx.save();
-    ctx.font = `600 ${11 * dpr}px system-ui, sans-serif`;
-    ctx.textBaseline = 'bottom';
-    const free = length - sheet.height;
-    if (free > 0.05) {
-      const y0 = sheet.height * kk;
-      ctx.fillStyle = `rgba(${ink}, 0.07)`;
-      ctx.fillRect(0, y0, w, length * kk - y0);
-      ctx.setLineDash([6 * dpr, 5 * dpr]);
-      ctx.strokeStyle = `rgba(${ink}, 0.55)`;
-      ctx.lineWidth = dpr;
-      ctx.beginPath();
-      ctx.moveTo(0, y0);
-      ctx.lineTo(w, y0);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (!settings.showFree && free * kk > 18 * dpr) {
-        ctx.fillStyle = `rgba(${ink}, 0.8)`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(
-          `Libre: ${fmtEs(sheet.width)} × ${fmtEs(free)} cm (ya pago)`,
-          w / 2,
-          y0 + (free * kk) / 2,
-        );
-        ctx.textBaseline = 'bottom';
-      }
-    }
-    // marcas de cada tramo
-    ctx.textAlign = 'right';
-    const units = Math.round(length / settings.billCm);
-    for (let u = 1; u < units; u++) {
-      const y = u * settings.billCm * kk;
-      ctx.strokeStyle = `rgba(${ink}, 0.4)`;
-      ctx.lineWidth = dpr;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-      ctx.fillStyle = `rgba(${ink}, 0.75)`;
-      ctx.fillText(`${fmtEs((u * settings.billCm) / 100)} m`, w - 4 * dpr, y - 2 * dpr);
-    }
-    ctx.restore();
+    sheetsEl.replaceChildren(
+      ...result.sheets.map((sheet, i) => {
+        const length = sheetLength(settings, sheet);
+        // entra entera si queda legible; si no, ocupa el ancho y se scrollea
+        const fitAll = Math.min(availW / sheet.width, availH / length);
+        const k = Math.max(fitAll, Math.min(availW / sheet.width, 7));
+        const which = many || isSplit(settings) ? `${settings.auto ? 'Metro' : 'Plancha'} ${i + 1} de ${result.sheets.length} · ` : '';
+        const label = `${which}${fmtEs(sheet.width)} × ${fmtEs(length)} cm · ${plural(sheet.placements.length, 'pieza')}`;
+        const fig = el('figure', 'dtf-sheet');
+        const view = sheetCanvas(sheet, settings, art, free[i] ?? [], k);
+        view.setAttribute('role', 'img');
+        view.setAttribute('aria-label', label);
+        fig.append(el('figcaption', undefined, label), view);
+        return fig;
+      }),
+    );
   }
 
   function renderSummary(): void {
-    info.classList.remove('dtf-warn');
-    if (!designs.length) {
-      info.textContent = '';
-      renderCost();
-      return;
-    }
-    const pieces = result.sheets.reduce((n, s) => n + s.placements.length, 0);
-    const usedArea = result.sheets.reduce((a, s) => a + s.placements.reduce((b, p) => b + p.w * p.h, 0), 0);
-    const totalArea = result.sheets.reduce((a, s) => a + s.width * sheetLength(s), 0);
-    const parts: string[] = [];
-    let tip = '';
-    if (billing() && result.sheets.length === 1) {
-      const s = result.sheets[0];
-      const units = billedUnits(s.height);
-      const step = settings.billCm;
-      parts.push(`Usás ${fmtEs(s.height)} cm de largo`);
-      parts.push(`te cobran ${units} ${unitWord(units)}`);
-      const free = units * step - s.height;
-      const over = s.height - (units - 1) * step;
-      if (improving) {
-        tip = 'Buscando un acomodo que entre en un metro menos…';
-      } else if (units > 1 && over <= step * 0.25) {
-        tip = `Te pasás ${fmtEs(over)} cm: sacando o achicando alguna pieza pagás ${units - 1} en vez de ${units}.`;
-      } else if (free >= 1) {
-        tip = `Te sobran ${fmtEs(free)} cm de largo que ya pagás: podés sumar más copias.`;
-      }
-    } else if (splitMode() && result.sheets.length) {
-      const n = result.sheets.length;
-      parts.push(`${n} ${unitWord(n)} por separado`);
-      // lo que queda libre al final del último tramo
-      const last = result.sheets[n - 1];
-      const top = last.placements.reduce((m, p) => Math.max(m, p.y + p.h), 0);
-      const free = last.height - top - settings.marginMm / 10;
-      if (free >= 1) {
-        tip = `En el último ${settings.billCm === 100 ? 'metro' : 'tramo'} te sobran ${fmtEs(free)} cm de largo que ya pagás.`;
-      }
-    } else if (result.sheets.length === 1) {
-      const s = result.sheets[0];
-      parts.push(`Plancha ${fmtEs(s.width)} × ${fmtEs(s.height)} cm`);
-    } else if (result.sheets.length > 1) {
-      parts.push(`${result.sheets.length} planchas de ${fmtEs(settings.width)} × ${fmtEs(settings.height)} cm`);
-    }
-    parts.push(`${pieces} pieza${pieces === 1 ? '' : 's'}`);
-    if (totalArea > 0) parts.push(`${Math.round((usedArea / totalArea) * 100)}% ocupado`);
-    if (result.unplaced.length) {
-      const n = result.unplaced.length;
-      parts.push(`${n} pieza${n === 1 ? ' no entra' : 's no entran'} en la plancha`);
-      info.classList.add('dtf-warn');
-    }
-    const cost = totalCost();
-    if (cost != null) parts.push(`Total ${fmtMoney(cost)}`);
-    info.textContent = parts.join('  ·  ') + (tip ? `  —  ${tip}` : '');
-    renderCost();
-    // marcar en la lista los diseños que no entran
+    const s = summarize(settings, result);
+    const cost = totalCost(settings, result);
+    const bad = new Set(result.unplaced).size;
+    sumMain.replaceChildren(el('strong', undefined, s?.headline ?? (designs.length ? 'Nada para acomodar' : 'Pedido vacío')));
+    if (cost != null) sumMain.append(' ', el('strong', 'dtf-sum-cost', fmtMoney(cost)));
+    sumPrice.hidden = !s || cost != null;
+    sumTip.classList.toggle('is-error', bad > 0);
+    if (bad) sumTip.textContent = `${plural(bad, 'diseño no entra', 'diseños no entran')} en la plancha: mirá el motivo en la lista.`;
+    else if (improving) sumTip.textContent = `Buscando un acomodo que entre en un ${partWord(settings)} menos…`;
+    else sumTip.textContent = s?.tip ?? 'Agregá tus diseños para ver cuánto ocupan.';
+
+    const stats: Node[] = (s?.stats ?? []).map(([name, value]) => {
+      const item = el('span', undefined, `${name} `);
+      item.append(el('b', undefined, value));
+      return item;
+    });
+    if (settings.mirror) stats.push(el('span', undefined, 'Se exporta espejado'));
+    if (bad) stats.push(el('span', 'dtf-bad', `${plural(result.unplaced.length, 'pieza')} afuera`));
+    info.replaceChildren(...stats);
+    info.hidden = !stats.length || !designs.length;
+  }
+
+  function costs(): ReturnType<typeof costByDesign> {
+    const total = totalCost(settings, result);
+    if (total == null) return [];
+    return costByDesign(total, result.sheets.flatMap((s) => s.placements), settings.profit > 0 ? settings.profit : null);
+  }
+
+  function renderCards(): void {
+    const byId = new Map(costs().map((c) => [c.id, c]));
     const bad = new Set(result.unplaced);
-    controls.querySelectorAll<HTMLElement>('.dtf-design').forEach((el) => {
-      el.classList.toggle('is-unplaced', bad.has(el.dataset.id ?? ''));
+    designs.forEach((d, i) => {
+      cards.get(d.id)?.sync({
+        unplaced: bad.has(d.id),
+        cost: byId.get(d.id),
+        order: settings.keepOrder && designs.length > 1 ? { first: i === 0, last: i === designs.length - 1 } : null,
+      });
     });
   }
 
-  // ====================== carga de diseños ======================
-  function addFile(file: File): void {
-    if (!file.type.startsWith('image/')) return;
-    void file.arrayBuffer().then((buf) => {
-      const dpi = readPngDpi(new Uint8Array(buf)) ?? PRINT_DPI;
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        if (disposed) {
-          URL.revokeObjectURL(url);
-          return;
+  function renderActions(): void {
+    const all = shell.action('all');
+    const partsBtn = shell.action('parts');
+    const has = result.sheets.length > 0;
+    const parts = partCount(settings, result);
+    const dpi = fmtEs(exportDpi(settings));
+    all.disabled = !has || locked;
+    partsBtn.hidden = parts === 0;
+    partsBtn.disabled = parts === 0 || locked;
+    if (parts > 0) {
+      const total = result.sheets.reduce((a, s) => a + sheetLength(settings, s), 0);
+      partsBtn.setLabel(`Descargar por ${partWord(settings)} (${parts})`);
+      partsBtn.title = `${parts} archivos PNG, uno por ${partWord(settings)}, a ${dpi} DPI y tamaño real${settings.zip ? ', en un .zip' : ''}`;
+      all.setLabel('Descargar todo junto');
+      all.title = `Un solo PNG de ${fmtEs(result.sheets[0].width)} × ${fmtEs(total)} cm, a ${dpi} DPI`;
+    } else {
+      all.setLabel('Exportar PNG');
+      all.title = `PNG transparente a ${dpi} DPI, a tamaño real`;
+    }
+    shell.action('orders').disabled = !ready || locked;
+    printBtn.disabled = !has;
+    newBtn.disabled = !designs.length;
+  }
+
+  function setLocked(on: boolean): void {
+    locked = on;
+    shell.panel.inert = on;
+    shell.panel.classList.toggle('dtf-locked', on);
+    renderActions();
+  }
+
+  // ====================== diseños ======================
+  function changedDesigns(): void {
+    touch();
+    requestLayout();
+  }
+
+  function renderList(): void {
+    for (const id of cards.keys()) if (!designs.some((d) => d.id === id)) cards.delete(id);
+    for (const d of designs) {
+      if (cards.has(d.id)) continue;
+      cards.set(
+        d.id,
+        designCard(d, settings, {
+          onChange: changedDesigns,
+          onRemove: () => removeDesign(d.id),
+          onMove: (step) => moveDesign(d.id, step),
+          onRemoveMargin: () => {
+            settings.marginMm = 0;
+            pane.sync();
+            onSettings('layout');
+          },
+        }),
+      );
+    }
+    list.replaceChildren(...designs.map((d) => cards.get(d.id)!));
+  }
+
+  // Cada tanda espera a la anterior (y a que se recupere el pedido guardado):
+  // así los diseños quedan en el orden en que se cargaron.
+  let loading: Promise<unknown> = Promise.resolve();
+  let epoch = 0; // cambia con cada pedido: lo que se estaba cargando para otro se descarta
+
+  function addDesigns(sources: DesignSource[]): Promise<void> {
+    const early = !ready; // se soltaron archivos mientras se abría el pedido guardado
+    let mine = epoch;
+    const work = loading.then(async () => {
+      if (early) mine = epoch;
+      const failed: string[] = [];
+      let added = 0;
+      for (const src of sources) {
+        if (disposed || mine !== epoch) return;
+        try {
+          const d = await readDesign(src);
+          urls.add(d.url);
+          if (disposed || mine !== epoch) {
+            releaseUrl(d.url);
+            return;
+          }
+          designs.push(d);
+          added++;
+          renderList();
+          changedDesigns();
+        } catch {
+          failed.push(src.name);
         }
-        const w = img.naturalWidth;
-        const h = img.naturalHeight;
-        idSeq += 1;
-        designs.push({
-          id: `D${idSeq}`,
-          name: file.name.replace(/\.[^.]+$/, '') || 'diseño',
-          img,
-          url,
-          full: { x: 0, y: 0, w, h },
-          trim: contentBox(img, w, h),
-          cmPerPx: CM_PER_IN / dpi,
-          qty: 1,
-        });
-        buildControls();
-        requestLayout();
-      };
-      img.onerror = () => URL.revokeObjectURL(url);
-      img.src = url;
+      }
+      if (disposed || mine !== epoch) return;
+      if (failed.length) notify(`No se pudo abrir ${failed.map((n) => `«${n}»`).join(', ')}.`, { kind: 'error' });
+      else if (added && sources.some((s) => s.blob.type === 'image/jpeg')) {
+        notify('Los JPG no tienen transparencia: se imprimen con su fondo.', { duration: 6000 });
+      }
     });
+    loading = work.catch(() => undefined);
+    return work;
+  }
+
+  function releaseUrl(url: string): void {
+    URL.revokeObjectURL(url);
+    urls.delete(url);
   }
 
   function removeDesign(id: string): void {
     const i = designs.findIndex((d) => d.id === id);
     if (i < 0) return;
-    URL.revokeObjectURL(designs[i].url);
-    designs.splice(i, 1);
-    buildControls();
-    requestLayout();
-  }
-
-  // ====================== panel de controles ======================
-  // function (no const): se usan al armar el panel, antes de llegar a la parte
-  // de exportación.
-  let renderExportHint: () => void = () => {};
-  function exportPxPerCm(): number {
-    return settings.exact ? EXACT_PX_PER_CM : PRINT_DPI / CM_PER_IN;
-  }
-  function exportDpi(): number {
-    return exportPxPerCm() * CM_PER_IN;
-  }
-
-  function group(title: string): HTMLElement {
-    const section = document.createElement('div');
-    section.className = 'control-group';
-    const h = document.createElement('h2');
-    h.textContent = title;
-    section.appendChild(h);
-    controls.appendChild(section);
-    return section;
-  }
-
-  function hint(text: string): HTMLElement {
-    const p = document.createElement('p');
-    p.className = 'pa-hint';
-    p.textContent = text;
-    return p;
-  }
-
-  function labelRow(text: string): HTMLLabelElement {
-    const row = document.createElement('label');
-    row.className = 'control-row';
-    const name = document.createElement('span');
-    name.className = 'control-label';
-    const t = document.createElement('span');
-    t.textContent = text;
-    name.appendChild(t);
-    row.appendChild(name);
-    return row;
-  }
-
-  function numberInput(value: number, min: number, max: number, onChange: (v: number) => void): HTMLInputElement {
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.min = String(min);
-    input.max = String(max);
-    input.step = 'any';
-    input.inputMode = 'decimal';
-    input.value = fmt(value);
-    input.addEventListener('input', () => {
-      const v = parseFloat(input.value.replace(',', '.'));
-      if (!Number.isFinite(v) || v < min) return;
-      onChange(Math.min(max, v));
-    });
-    input.addEventListener('focus', () => input.select());
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') input.blur();
-    });
-    return input;
-  }
-
-  function numberRow(text: string, value: number, min: number, max: number, onChange: (v: number) => void): HTMLElement {
-    const row = labelRow(text);
-    row.appendChild(numberInput(value, min, max, onChange));
-    return row;
-  }
-
-  function toggleRow(text: string, value: boolean, onChange: (v: boolean) => void): HTMLElement {
-    const row = labelRow(text);
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.className = 'toggle-input';
-    input.checked = value;
-    input.addEventListener('change', () => onChange(input.checked));
-    row.appendChild(input);
-    return row;
-  }
-
-  function changed(rebuild = false): void {
-    saveSettings();
-    if (rebuild) buildControls();
-    requestLayout();
-  }
-
-  function buildControls(): void {
-    controls.innerHTML = '';
-    renderFreeList = () => {};
-
-    // --- Plancha ---
-    const gS = group('Plancha');
-    gS.appendChild(
-      numberRow('Ancho (cm)', settings.width, 1, 500, (v) => {
-        settings.width = v;
-        changed();
-      }),
-    );
-    gS.appendChild(
-      toggleRow('Largo automático (rollo)', settings.auto, (v) => {
-        settings.auto = v;
-        changed(true);
-      }),
-    );
-    if (settings.auto) {
-      gS.appendChild(
-        toggleRow('Se cobra por tramo entero', settings.bill, (v) => {
-          settings.bill = v;
-          changed(true);
-        }),
-      );
-      if (settings.bill) {
-        gS.appendChild(
-          numberRow('Tramo de cobro (cm)', settings.billCm, 1, 1000, (v) => {
-            settings.billCm = v;
-            changed();
-          }),
-        );
-        gS.appendChild(
-          toggleRow('Cada tramo por separado', settings.split, (v) => {
-            settings.split = v;
-            changed(true);
-          }),
-        );
-        gS.appendChild(
-          hint(
-            settings.split
-              ? 'Cada metro es una plancha aparte, con su propio archivo: ninguna pieza cruza de un metro al siguiente. Se usa la menor cantidad de metros posible.'
-              : 'Se acomoda para usar la menor cantidad de metros enteros: 1,05 m se cobra como 2. La plancha se completa hasta el metro, y lo que sobra queda marcado como libre.',
-          ),
-        );
-      } else {
-        gS.appendChild(hint('El largo se ajusta solo al mínimo que ocupan los diseños.'));
-      }
-    } else {
-      gS.appendChild(
-        numberRow('Largo (cm)', settings.height, 1, 2000, (v) => {
-          settings.height = v;
-          changed();
-        }),
-      );
-      gS.appendChild(hint('Si no entra todo en una plancha, se arman las que hagan falta.'));
-    }
-
-    // --- Costo ---
-    const gC = group('Costo');
-    gC.appendChild(
-      numberRow(`${priceLabel()} ($)`, settings.price, 0, 1e9, (v) => {
-        settings.price = v;
-        saveSettings();
-        renderSummary();
-      }),
-    );
-    const priceInput = gC.querySelector<HTMLInputElement>('input')!;
-    if (!(settings.price > 0)) priceInput.value = '';
-    priceInput.placeholder = '0';
-    // vaciar el campo = sin precio
-    priceInput.addEventListener('input', () => {
-      if (priceInput.value.trim() === '') {
-        settings.price = 0;
-        saveSettings();
-        renderSummary();
-      }
-    });
-    const total = document.createElement('p');
-    total.className = 'dtf-total';
-    const detail = hint('');
-    gC.append(total, detail);
-    renderCost = () => {
-      const cost = totalCost();
-      total.hidden = cost == null;
-      if (cost == null) {
-        detail.textContent = designs.length
-          ? 'Cargá el precio para ver cuánto cuesta lo que armaste.'
-          : 'Cargá el precio y tus diseños para ver el costo total.';
-        return;
-      }
-      total.textContent = `Total: ${fmtMoney(cost)}`;
-      const pieces = result.sheets.reduce((n, s) => n + s.placements.length, 0);
-      let basis: string;
-      if (splitMode() || !settings.auto) {
-        const n = result.sheets.length;
-        basis = settings.auto ? `${n} ${unitWord(n)}` : `${n} plancha${n === 1 ? '' : 's'}`;
-      } else if (billing()) {
-        const n = billedUnits(result.sheets[0].height);
-        basis = `${n} ${unitWord(n)}`;
-      } else {
-        basis = `${fmtEs(result.sheets[0].height)} cm`;
-      }
-      detail.textContent =
-        `${basis} × ${fmtMoney(settings.price)}` +
-        (pieces > 0 ? `  ·  ${fmtMoney(cost / pieces)} por pieza en promedio` : '') +
-        (result.unplaced.length ? '  ·  no incluye las piezas que no entran' : '');
-    };
-    renderCost();
-
-    // --- Acomodo ---
-    const gA = group('Acomodo');
-    gA.appendChild(
-      numberRow('Separación (mm)', settings.gapMm, 0, 100, (v) => {
-        settings.gapMm = v;
-        changed();
-      }),
-    );
-    gA.appendChild(
-      numberRow('Margen del borde (mm)', settings.marginMm, 0, 100, (v) => {
-        settings.marginMm = v;
-        changed();
-      }),
-    );
-    gA.appendChild(
-      toggleRow('Permitir girar 90°', settings.rotate, (v) => {
-        settings.rotate = v;
-        changed();
-      }),
-    );
-    gA.appendChild(
-      toggleRow('Recortar bordes transparentes', settings.trim, (v) => {
-        settings.trim = v;
-        changed(true); // cambian las medidas de cada diseño
-      }),
-    );
-    gA.appendChild(
-      toggleRow('Fondo claro en la vista', settings.light, (v) => {
-        settings.light = v;
-        saveSettings();
-        renderSheets();
-      }),
-    );
-
-    // --- Exportación ---
-    const gE = group('Exportación');
-    const exportHint = hint('');
-    renderExportHint = (): void => {
-      const k = exportPxPerCm();
-      const w = Math.max(1, Math.round(settings.width * k));
-      const unit = settings.auto ? settings.billCm : settings.height;
-      const h = Math.max(1, Math.round(unit * k));
-      exportHint.textContent = settings.exact
-        ? `Cada mesa de ${fmtEs(settings.width)} × ${fmtEs(unit)} cm sale de ${w} × ${h} px a 304,8 DPI: la medida da justa, pero el archivo no dice 300 DPI.`
-        : `Cada mesa de ${fmtEs(settings.width)} × ${fmtEs(unit)} cm sale de ${w} × ${h} px a 300 DPI, igual que un documento nuevo de esa medida en Photoshop.`;
-    };
-    gE.appendChild(
-      toggleRow('Medida exacta (304,8 DPI)', settings.exact, (v) => {
-        settings.exact = v;
-        saveSettings();
-        renderExportHint();
-        renderExportButtons();
-      }),
-    );
-    gE.appendChild(exportHint);
-    renderExportHint();
-
-    // --- Espacios libres ---
-    const gF = group('Espacios libres');
-    gF.appendChild(
-      toggleRow('Mostrar espacios en blanco', settings.showFree, (v) => {
-        settings.showFree = v;
-        saveSettings();
-        renderSheets();
-      }),
-    );
-    const freeList = document.createElement('div');
-    freeList.className = 'dtf-free-list';
-    gF.appendChild(freeList);
-    renderFreeList = () => {
-      freeList.innerHTML = '';
-      if (!settings.showFree) return;
-      const total = freeBySheet.reduce((n, f) => n + f.length, 0);
-      if (!result.sheets.length) return;
-      if (!total) {
-        freeList.appendChild(hint(`No quedan huecos de ${FREE_MIN_SIDE} cm o más de lado.`));
-        return;
-      }
-      freeBySheet.forEach((free, si) => {
-        if (!free.length) return;
-        if (freeBySheet.length > 1) {
-          const t = document.createElement('p');
-          t.className = 'dtf-free-title';
-          t.textContent = `${splitMode() ? 'Metro' : 'Plancha'} ${si + 1}`;
-          freeList.appendChild(t);
-        }
-        free.forEach((f, i) => {
-          const row = document.createElement('div');
-          row.className = 'dtf-free-row';
-          const n = document.createElement('span');
-          n.className = 'dtf-free-n';
-          n.textContent = String(i + 1);
-          const size = document.createElement('span');
-          size.textContent = `${fmtEs(f.w)} × ${fmtEs(f.h)} cm`;
-          row.append(n, size);
-          freeList.appendChild(row);
-        });
-      });
-      freeList.appendChild(
-        hint('Es el tamaño máximo de pieza que entra en cada hueco, ya descontando la separación y el margen.'),
-      );
-    };
-    renderFreeList();
-
-    // --- Diseños ---
-    const gD = group('Diseños');
-    const upload = document.createElement('label');
-    upload.className = 'pa-upload import-label';
-    upload.textContent = '+ Agregar PNG';
-    const file = document.createElement('input');
-    file.type = 'file';
-    file.accept = 'image/png';
-    file.multiple = true;
-    file.hidden = true;
-    file.addEventListener('change', () => {
-      for (const f of Array.from(file.files ?? [])) addFile(f);
-      file.value = '';
-    });
-    upload.appendChild(file);
-    gD.appendChild(upload);
-    if (!designs.length) {
-      gD.appendChild(
-        hint('Cada diseño entra a su tamaño real (según los DPI del archivo, o 300 si no los trae). Después ajustás la medida y cuántas copias necesitás.'),
-      );
-    }
-    const list = document.createElement('div');
-    list.className = 'mk-layers';
-    for (const d of designs) list.appendChild(designCard(d));
-    gD.appendChild(list);
-  }
-
-  function designCard(d: Design): HTMLElement {
-    const card = document.createElement('div');
-    card.className = 'mk-layer dtf-design';
-    card.dataset.id = d.id;
-
-    const head = document.createElement('div');
-    head.className = 'mk-layer-head';
-    const thumb = document.createElement('img');
-    thumb.className = 'dtf-thumb';
-    thumb.src = d.url;
-    thumb.alt = '';
-    const name = document.createElement('span');
-    name.className = 'dtf-name';
-    name.textContent = d.name;
-    name.title = d.name;
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'mk-icon mk-del';
-    del.textContent = '✕';
-    del.title = 'Quitar';
-    del.addEventListener('click', () => removeDesign(d.id));
-    head.append(thumb, name, del);
-
-    const body = document.createElement('div');
-    body.className = 'mk-layer-body';
-    const fields = document.createElement('div');
-    fields.className = 'dtf-fields';
-    const field = (text: string, input: HTMLInputElement): HTMLLabelElement => {
-      const l = document.createElement('label');
-      l.className = 'control-row dtf-field';
-      const t = document.createElement('span');
-      t.className = 'control-label';
-      t.textContent = text;
-      l.append(t, input);
-      return l;
-    };
-
-    const dpiHint = hint('');
-    dpiHint.classList.add('mk-dpi');
-    const renderDpi = (): void => {
-      const dpi = dpiOf(d);
-      const b = srcBox(d);
-      const low = dpi < PRINT_DPI - 0.5;
-      dpiHint.classList.toggle('is-warn', low);
-      dpiHint.textContent =
-        `${b.w} × ${b.h} px  ·  ${Math.round(dpi)} DPI a este tamaño` +
-        (low ? `. Para imprimir nítido a ${PRINT_DPI} DPI necesitás un archivo más grande o achicar la medida.` : '');
-    };
-
-    // ancho y alto van siempre atados: un diseño para imprimir no se deforma
-    const size = sizeCm(d);
-    const wIn = numberInput(size.w, 0.1, 1000, (v) => {
-      d.cmPerPx = v / srcBox(d).w;
-      hIn.value = fmt(sizeCm(d).h);
-      renderDpi();
-      requestLayout();
-    });
-    const hIn = numberInput(size.h, 0.1, 1000, (v) => {
-      d.cmPerPx = v / srcBox(d).h;
-      wIn.value = fmt(sizeCm(d).w);
-      renderDpi();
-      requestLayout();
-    });
-    const qIn = numberInput(d.qty, 0, MAX_QTY, (v) => {
-      d.qty = Math.round(v);
-      requestLayout();
-    });
-    qIn.step = '1';
-    qIn.inputMode = 'numeric';
-    // al salir del campo se muestra el valor que realmente quedó
-    wIn.addEventListener('blur', () => (wIn.value = fmt(sizeCm(d).w)));
-    hIn.addEventListener('blur', () => (hIn.value = fmt(sizeCm(d).h)));
-    qIn.addEventListener('blur', () => (qIn.value = String(d.qty)));
-
-    fields.append(field('Ancho cm', wIn), field('Alto cm', hIn), field('Cantidad', qIn));
-    renderDpi();
-    body.append(fields, dpiHint);
-    const unplaced = hint('No entra en la plancha: es más grande que el área útil.');
-    unplaced.classList.add('dtf-unplaced-msg');
-    body.appendChild(unplaced);
-
-    card.append(head, body);
-    return card;
-  }
-
-  buildControls();
-  renderSheets();
-
-  // ====================== drag & drop ======================
-  stage.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    stage.classList.add('is-dragover');
-  });
-  stage.addEventListener('dragleave', () => stage.classList.remove('is-dragover'));
-  stage.addEventListener('drop', (e) => {
-    e.preventDefault();
-    stage.classList.remove('is-dragover');
-    for (const f of Array.from(e.dataTransfer?.files ?? [])) addFile(f);
-  });
-
-  // ====================== exportación ======================
-  // Un archivo a exportar: una porción de lo armado, con sus piezas ya
-  // llevadas a coordenadas de ese archivo.
-  interface ExportJob {
-    width: number; // cm
-    length: number; // cm
-    placements: Placement[];
-    suffix: string; // se agrega al nombre del archivo
-    // Para un tramo de un rollo continuo: dónde empieza dentro del rollo. Las
-    // piezas quedan en coordenadas del rollo y el corte se hace en píxeles
-    // sobre el archivo completo, así en la unión no se pierde ninguna fila
-    // (como cada tramo se redondea hacia arriba, puede repetirse una).
-    top?: number; // cm
-  }
-
-  // En cuántas partes se puede bajar lo armado (0 = sólo como un archivo):
-  // las planchas o metros separados, o los tramos de un rollo continuo.
-  function partCount(): number {
-    if (result.sheets.length > 1) return result.sheets.length;
-    if (billing() && result.sheets.length === 1) {
-      const units = billedUnits(result.sheets[0].height);
-      return units > 1 ? units : 0;
-    }
-    return 0;
-  }
-  const partWord = (): string => (settings.auto ? (settings.billCm === 100 ? 'metro' : 'tramo') : 'plancha');
-
-  // Todo en un solo archivo: las planchas (o metros) van una debajo de otra.
-  function joinedJob(): ExportJob {
-    const placements: Placement[] = [];
-    let offset = 0;
-    for (const sheet of result.sheets) {
-      for (const p of sheet.placements) placements.push({ ...p, y: p.y + offset });
-      offset += sheetLength(sheet);
-    }
-    return { width: result.sheets[0].width, length: offset, placements, suffix: '' };
-  }
-
-  // Un archivo por parte. Con planchas o metros separados es cada plancha;
-  // con rollo continuo se corta el rollo en cada tramo de cobro.
-  function partJobs(): ExportJob[] {
-    const word = partWord();
-    if (result.sheets.length > 1) {
-      return result.sheets.map((sheet, i) => ({
-        width: sheet.width,
-        length: sheetLength(sheet),
-        placements: sheet.placements,
-        suffix: `-${word}${i + 1}`,
-      }));
-    }
-    const sheet = result.sheets[0];
-    const step = settings.billCm;
-    const jobs: ExportJob[] = [];
-    for (let u = 0; u < partCount(); u++) {
-      const top = u * step;
-      jobs.push({
-        width: sheet.width,
-        length: step,
-        placements: sheet.placements.filter((p) => p.y + p.h > top && p.y < top + step),
-        suffix: `-${word}${u + 1}`,
-        top,
-      });
-    }
-    return jobs;
-  }
-
-  // Piezas de un rollo continuo que quedan partidas entre dos tramos.
-  function crossingPieces(): number {
-    if (result.sheets.length !== 1 || !billing()) return 0;
-    const step = settings.billCm;
-    return result.sheets[0].placements.filter(
-      (p) => Math.floor((p.y + 1e-6) / step) !== Math.floor((p.y + p.h - 1e-6) / step),
-    ).length;
-  }
-
-  function renderExportButtons(): void {
-    const parts = partCount();
-    exportPartsBtn.hidden = parts === 0;
-    exportPartsBtn.disabled = parts === 0;
-    if (parts > 0) {
-      const total = result.sheets.reduce((a, s) => a + sheetLength(s), 0);
-      exportPartsBtn.setLabel(`Descargar por ${partWord()} (${parts})`);
-      exportPartsBtn.title = `${parts} archivos PNG, uno por ${partWord()}, a ${fmtEs(exportDpi())} DPI y tamaño real`;
-      exportBtn.setLabel('Descargar todo junto');
-      exportBtn.title = `Un solo PNG de ${fmtEs(result.sheets[0].width)} × ${fmtEs(total)} cm, a ${fmtEs(exportDpi())} DPI`;
-    } else {
-      exportBtn.setLabel('Exportar PNG');
-      exportBtn.title = `PNG transparente a ${fmtEs(exportDpi())} DPI, a tamaño real`;
-    }
-  }
-
-  // Lado de un archivo en píxeles: el entero más cercano a la medida.
-  const sizePx = (cm: number, k: number): number => Math.max(1, Math.round(cm * k));
-
-  // Exporta por franjas con el codificador propio: sin tope de largo, siempre
-  // a PRINT_DPI (salvo anchos enormes). Cada franja se dibuja en un canvas
-  // chico desplazado, así nunca existe el lienzo completo en memoria.
-  async function jobBlobStreamed(
-    job: ExportJob,
-    onProgress: (done: number) => void,
-  ): Promise<{ blob: Blob; dpi: number } | null> {
-    const full = exportPxPerCm();
-    const k = Math.min(full, STREAM_MAX_WIDTH / job.width);
-    const dpi = exportDpi() * (k / full);
-    const W = sizePx(job.width, k);
-    const topPx = Math.round((job.top ?? 0) * k);
-    const H = sizePx(job.length, k);
-    const strip = document.createElement('canvas');
-    strip.width = W;
-    strip.height = STRIP_ROWS;
-    const ctx = strip.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.imageSmoothingQuality = 'high';
-    const blob = await encodePng(
-      W,
-      H,
-      dpi,
-      STRIP_ROWS,
-      (y, h) => {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, W, STRIP_ROWS);
-        const y0 = topPx + y;
-        ctx.setTransform(1, 0, 0, 1, 0, -y0);
-        for (const p of job.placements) {
-          if ((p.y + p.h) * k < y0 - 1 || p.y * k > y0 + h + 1) continue; // fuera de la franja
-          drawPlacement(ctx, p, k);
-        }
-        return ctx.getImageData(0, 0, W, h).data;
+    const [d] = designs.splice(i, 1);
+    const mine = epoch;
+    renderList();
+    changedDesigns();
+    addBtn.focus();
+    notify(`Quitaste «${d.name}».`, {
+      action: {
+        label: 'Deshacer',
+        onClick: () => {
+          if (disposed || mine !== epoch || designs.includes(d)) return;
+          designs.splice(Math.min(i, designs.length), 0, d);
+          renderList();
+          changedDesigns();
+        },
       },
-      onProgress,
-    );
-    return { blob, dpi };
+    });
   }
 
-  // Respaldo para navegadores sin CompressionStream: un canvas entero.
-  function jobBlobCanvas(job: ExportJob): Promise<{ blob: Blob; dpi: number } | null> {
-    // píxeles para PRINT_DPI; si no entra en un canvas se baja la resolución
-    // (nunca el tamaño físico)
-    const full = exportPxPerCm();
-    const k = Math.min(
-      full,
-      EXPORT_MAX_DIM / Math.max(job.width, job.length),
-      Math.sqrt(EXPORT_MAX_AREA / (job.width * job.length)),
-    );
-    const dpi = exportDpi() * (k / full);
-    const out = document.createElement('canvas');
-    const topPx = Math.round((job.top ?? 0) * k);
-    out.width = sizePx(job.width, k);
-    out.height = sizePx(job.length, k);
-    const ctx = out.getContext('2d');
-    if (!ctx) return Promise.resolve(null);
-    ctx.imageSmoothingQuality = 'high';
-    ctx.translate(0, -topPx);
-    for (const p of job.placements) drawPlacement(ctx, p, k);
-    return new Promise((resolve) => {
-      out.toBlob(async (blob) => {
-        if (!blob) {
-          resolve(null);
+  function moveDesign(id: string, step: -1 | 1): void {
+    const i = designs.findIndex((d) => d.id === id);
+    const j = i + step;
+    if (i < 0 || j < 0 || j >= designs.length) return;
+    const focused = document.activeElement as HTMLElement | null;
+    [designs[i], designs[j]] = [designs[j], designs[i]];
+    renderList();
+    renderCards();
+    focused?.focus(); // mover la tarjeta le saca el foco al botón
+    changedDesigns();
+  }
+
+  // ====================== guardado ======================
+  let touched = false; // hubo cambios desde que se abrió el pedido
+  let dirty = false;
+  let saved = false; // el pedido ya existe en la base
+  let saveTimer = 0;
+  let saving: Promise<void> | null = null;
+  let warned = false;
+
+  function touch(): void {
+    touched = true;
+    markDirty();
+  }
+
+  function markDirty(): void {
+    dirty = true;
+    clearTimeout(saveTimer);
+    if (!ready) return; // se guarda al terminar de abrir
+    if (designs.length || saved) saveState.textContent = 'Guardando…';
+    saveTimer = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
+  }
+
+  /** Guarda lo pendiente. Devuelve si quedó todo guardado. */
+  async function flush(): Promise<boolean> {
+    clearTimeout(saveTimer);
+    while (saving) await saving;
+    if (!dirty || !ready) return true;
+    if (!designs.length && !saved) {
+      dirty = false;
+      return true;
+    }
+    dirty = false;
+    const options = optionsKey(settings);
+    const last = kept.filter((k) => k.options === options && k.result === result).pop() ?? null;
+    const data: SavedOrder = {
+      id: order.id,
+      name: order.name,
+      ...(order.client ? { client: order.client } : {}),
+      updatedAt: 0, // lo pone saveOrder
+      settings: toSaved(settings, last),
+      designs: designs.map((d) => ({
+        id: d.id,
+        name: d.name,
+        blob: d.blob,
+        cm: { w: d.full.w * d.cmPerPx, h: d.full.h * d.cmPerPx },
+        qty: d.qty,
+      })),
+    };
+    let ok = true;
+    saving = saveOrder(data)
+      .then(() => {
+        saved = true;
+        writeStorage(CURRENT_KEY, data.id);
+        if (!dirty) saveState.textContent = 'Guardado en este navegador.';
+      })
+      .catch(() => {
+        ok = false;
+        dirty = true;
+        saveState.textContent = 'No se pudo guardar: al salir se pierden los cambios.';
+        if (!warned && !disposed) notify('No se pudo guardar el pedido. Puede que el navegador no tenga más lugar.', { kind: 'error' });
+        warned = true;
+      })
+      .finally(() => (saving = null));
+    await saving;
+    return ok;
+  }
+
+  const onHide = (): void => {
+    if (document.visibilityState === 'hidden' && dirty) void flush();
+  };
+  document.addEventListener('visibilitychange', onHide);
+
+  // ====================== pedidos ======================
+  /** Reemplaza lo que hay en pantalla. */
+  async function showOrder(next: SavedOrder | null, useSettings: boolean): Promise<void> {
+    epoch++;
+    const mine = epoch;
+    stopSearch();
+    designs.length = 0;
+    kept = [];
+    for (const url of [...urls]) releaseUrl(url);
+    order = next ? { id: next.id, name: next.name, client: next.client ?? '' } : { id: newId(), name: defaultName(), client: '' };
+    saved = next !== null;
+    dirty = false;
+    touched = false;
+    clearTimeout(saveTimer);
+    writeStorage(CURRENT_KEY, next ? next.id : '');
+    const lost: string[] = [];
+    for (const d of next?.designs ?? []) {
+      try {
+        const design = await readDesign({ id: d.id, name: d.name, blob: d.blob, widthCm: d.cm.w, qty: d.qty });
+        urls.add(design.url);
+        if (disposed || mine !== epoch) {
+          releaseUrl(design.url);
           return;
         }
-        const bytes = setPngDpi(new Uint8Array(await blob.arrayBuffer()), dpi);
-        resolve({ blob: new Blob([bytes], { type: 'image/png' }), dpi });
-      }, 'image/png');
+        design.name = d.name; // ya venía sin la extensión
+        designs.push(design);
+      } catch {
+        lost.push(d.name);
+      }
+    }
+    if (disposed || mine !== epoch) return;
+    if (next) {
+      if (useSettings) {
+        Object.assign(settings, parseSettings(next.settings));
+        writeStorage(SETTINGS_KEY, JSON.stringify(settings));
+        pane.sync();
+      }
+      const layoutKept = parseKept(next.settings.layout);
+      if (layoutKept) kept = [layoutKept];
+    }
+    nameField.setValue(order.name);
+    clientField.setValue(order.client);
+    saveState.textContent = next ? 'Guardado en este navegador.' : 'Se guarda solo en este navegador cuando cargás un diseño.';
+    renderList();
+    layout();
+    if (lost.length) void alertDialog({ title: 'Faltan diseños en este pedido', text: missingText(lost), danger: true });
+  }
+
+  async function openOrders(): Promise<void> {
+    if (locked || !ready) return;
+    await flush(); // que la lista muestre lo último
+    if (disposed || locked) return;
+    let deletedCurrent = false;
+    const current = order.id;
+    const choice = await chooseOrder(current, (id) => {
+      if (id !== current) return;
+      deletedCurrent = true;
+      // que un guardado pendiente no lo vuelva a crear
+      clearTimeout(saveTimer);
+      dirty = touched = false;
+    });
+    if (disposed) return;
+    if (deletedCurrent) {
+      await showOrder(null, false);
+      if (!choice || choice.action === 'new') return;
+    }
+    if (choice) await switchOrder(choice);
+  }
+
+  async function switchOrder(to: { action: 'open'; id: string } | { action: 'new' }): Promise<void> {
+    if (locked || !ready) return;
+    setLocked(true);
+    try {
+      await loading; // que no quede ningún diseño a medio cargar
+      if (!(await flush()) && !disposed) {
+        const leave = await confirmDialog({
+          title: 'Este pedido no se pudo guardar',
+          text: 'Si seguís, se pierden sus últimos cambios.',
+          okLabel: 'Seguir igual',
+          danger: true,
+        });
+        if (!leave) return;
+      }
+      if (disposed) return;
+      if (to.action === 'new') {
+        await showOrder(null, false);
+        return;
+      }
+      const found = await loadOrder(to.id);
+      if (disposed) return;
+      if (!found) throw new Error('ya no existe');
+      await showOrder(found.order, true);
+      if (found.missing.length && !disposed) {
+        void alertDialog({ title: 'Faltan diseños en este pedido', text: missingText(found.missing), danger: true });
+      }
+    } catch {
+      if (!disposed) notify('No se pudo abrir ese pedido.', { kind: 'error' });
+    } finally {
+      if (!disposed) setLocked(false);
+    }
+  }
+
+  async function start(): Promise<void> {
+    await lastSave;
+    const id = readStorage(CURRENT_KEY);
+    if (id && !disposed) {
+      try {
+        const found = await loadOrder(id);
+        if (disposed) return;
+        if (found) {
+          // los ajustes de localStorage son del mismo pedido, y más nuevos
+          await showOrder(found.order, false);
+          if (found.missing.length && !disposed) {
+            void alertDialog({ title: 'Faltan diseños en este pedido', text: missingText(found.missing), danger: true });
+          }
+        }
+      } catch {
+        // no se pudo leer: se arranca con otro id, para no pisar el guardado
+        notify('No se pudo recuperar tu último pedido.', { kind: 'error' });
+      }
+    }
+    if (disposed) return;
+    ready = true;
+    if (!designs.length && !saved) saveState.textContent = 'Se guarda solo en este navegador cuando cargás un diseño.';
+    renderAll();
+    if (dirty) markDirty();
+  }
+
+  // ---- envíos de otras herramientas ----
+  async function receive(): Promise<void> {
+    if (disposed) return;
+    const pkg = await takeHandoff('dtf');
+    if (!pkg?.files.length) return;
+    if (disposed) {
+      await stageHandoff('dtf', pkg); // se salió justo: queda para la próxima
+      return;
+    }
+    const before = designs.length;
+    await addDesigns(pkg.files);
+    const n = designs.length - before;
+    if (!disposed && n > 0) {
+      notify(`${n === 1 ? 'Llegó' : 'Llegaron'} ${plural(n, 'diseño')} de ${getTool(pkg.from).name}.`, { kind: 'ok' });
+    }
+  }
+
+  // ====================== salida ======================
+  async function print(): Promise<void> {
+    await printSummary({
+      name: order.name,
+      client: order.client,
+      settings,
+      designs,
+      result,
+      costs: new Map(costs().map((c) => [c.id, c])),
     });
   }
 
-  let exporting = false;
-  async function exportJobs(jobs: ExportJob[], btn: Button): Promise<void> {
-    if (!jobs.length || exporting) return;
-    exporting = true;
-    exportBtn.disabled = true;
-    exportPartsBtn.disabled = true;
-    let lowDpi = 0;
-    let failed = false;
+  let abort: AbortController | null = null;
+
+  async function runExport(kind: 'all' | 'parts'): Promise<void> {
+    if (locked || !ready || !result.sheets.length) return;
+    setLocked(true);
+    const control = new AbortController();
+    abort = control;
+    const bar = progress({ label: 'Terminando de acomodar…', onCancel: () => control.abort() });
+    bar.classList.add('dtf-progress');
+    canvas.append(bar);
     try {
-      for (let i = 0; i < jobs.length; i++) {
-        const job = jobs[i];
-        const prefix = jobs.length > 1 ? `${i + 1} de ${jobs.length}: ` : 'Exportando… ';
-        btn.setLabel(`${prefix}0%`);
-        const res = canStreamPng
-          ? await jobBlobStreamed(job, (done) => {
-              btn.setLabel(`${prefix}${Math.round(done * 100)}%`);
-            })
-          : await jobBlobCanvas(job);
-        if (!res) {
-          failed = true;
-          break;
-        }
-        if (res.dpi < exportDpi() - 0.5) lowDpi = Math.round(res.dpi);
-        const url = URL.createObjectURL(res.blob);
-        const a = document.createElement('a');
-        a.download = `dtf-${fmtEs(job.width)}x${fmtEs(job.length)}cm-${Math.round(res.dpi)}dpi${job.suffix}.png`;
-        a.href = url;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
-        // pausa entre descargas: los navegadores descartan clics encadenados
-        if (i < jobs.length - 1) await new Promise((r) => setTimeout(r, 400));
+      // que no quede un cambio sin acomodar ni una búsqueda por la mitad
+      if (rafId) layout();
+      while (improving) await improving;
+      if (control.signal.aborted) throw new ExportCancelled();
+
+      // Desde acá todo sale de la foto: lo que pase en la pantalla no la toca.
+      const snap = takeSnapshot(designs, settings, result);
+      const word = partWord(snap.settings);
+      const out = snap.result.unplaced.length;
+      if (out) {
+        bar.hidden = true;
+        const go = await confirmDialog({
+          title: `${plural(out, 'pieza no entra', 'piezas no entran')} en la plancha`,
+          text: `El archivo va a salir sin ${out === 1 ? 'esa pieza' : 'esas piezas'}. En la lista de diseños está el motivo y cómo resolverlo.`,
+          okLabel: 'Descargar igual',
+        });
+        if (!go) return;
       }
-    } catch {
-      failed = true;
+      const cut = kind === 'parts' ? crossingPieces(snap.settings, snap.result) : 0;
+      if (cut) {
+        bar.hidden = true;
+        const go = await confirmDialog({
+          title: `${plural(cut, 'pieza queda cortada', 'piezas quedan cortadas')} entre dos ${word}s`,
+          text: 'Al separar los archivos, cada parte sale en un archivo distinto. Para que ninguna cruce, cancelá y activá "Cada tramo por separado" en Ajustes.',
+          okLabel: 'Descargar igual',
+        });
+        if (!go) return;
+      }
+      if (control.signal.aborted) throw new ExportCancelled();
+      bar.hidden = false;
+
+      const jobs = kind === 'all' ? [joinedJob(snap)] : partJobs(snap);
+      const done = await exportFiles(jobs, snap, {
+        zip: snap.settings.zip,
+        signal: control.signal,
+        onProgress: (ratio, text) => bar.setProgress(ratio, text),
+      });
+      if (done.lowDpi) {
+        void alertDialog({
+          title: `El archivo salió a ${done.lowDpi} DPI`,
+          text:
+            'Es demasiado grande para exportarlo a resolución completa en este navegador. La medida impresa es la misma.' +
+            (kind === 'all' && partCount(snap.settings, snap.result) ? ' Bajándolo por partes se mantiene la resolución completa.' : ''),
+        });
+      } else {
+        notify(done.files === 1 ? 'Archivo descargado.' : `${done.files} archivos descargados.`, { kind: 'ok' });
+      }
+    } catch (err) {
+      if (err instanceof ExportCancelled) {
+        // sin `notify`: si se canceló por salir de la herramienta, tiene que verse igual
+        toast(disposed ? 'La descarga se canceló porque saliste del optimizador.' : 'Descarga cancelada.');
+      } else if (!disposed) {
+        void alertDialog({
+          title: 'No se pudo generar el archivo',
+          text: `Puede ser demasiado grande para este navegador. ${kind === 'all' ? 'Probá bajarlo por partes.' : 'Probá apagar el .zip en Ajustes, para bajar los archivos de a uno.'}`,
+          danger: true,
+        });
+      }
     } finally {
-      exporting = false;
-      exportBtn.disabled = !result.sheets.length;
-      renderExportButtons();
-    }
-    if (failed) {
-      alert('No se pudo generar el PNG: es demasiado grande para este navegador. Probá bajarlo por partes.');
-    } else if (lowDpi) {
-      alert(
-        `El archivo es demasiado grande para exportarlo a resolución completa en este navegador: salió al mismo tamaño pero a ${lowDpi} DPI. ` +
-          `Bajándolo por partes se mantiene la resolución completa.`,
-      );
+      abort = null;
+      bar.remove();
+      if (!disposed) {
+        setLocked(false);
+        if (suggestPending) suggest();
+      }
     }
   }
 
-  exportBtn.addEventListener('click', () => {
-    if (result.sheets.length) void exportJobs([joinedJob()], exportBtn);
-  });
-  exportPartsBtn.addEventListener('click', () => {
-    if (!partCount()) return;
-    const cut = crossingPieces();
-    if (
-      cut > 0 &&
-      !confirm(
-        `${cut} pieza${cut === 1 ? ' queda cortada' : 's quedan cortadas'} entre dos ${partWord()}s al separar los archivos.\n\n` +
-          `Para que ninguna cruce, cancelá y activá "Cada tramo por separado". ¿Descargar igual?`,
-      )
-    ) {
-      return;
-    }
-    void exportJobs(partJobs(), exportPartsBtn);
-  });
-
-  // ====================== cleanup ======================
+  renderAll();
+  loading = start();
+  void loading.then(receive);
 
   return () => {
     disposed = true;
-    if (rafId) cancelAnimationFrame(rafId);
-    if (improveTimer != null) clearTimeout(improveTimer);
+    abort?.abort();
+    cancelAnimationFrame(rafId);
+    stopSearch();
+    lastSave = flush();
+    document.removeEventListener('visibilitychange', onHide);
+    for (const close of openToasts) close();
+    clearPrint();
+    drop.destroy();
     shell.destroy();
-    for (const d of designs) URL.revokeObjectURL(d.url);
+    for (const url of [...urls]) releaseUrl(url);
   };
 }

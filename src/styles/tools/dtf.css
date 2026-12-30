@@ -1,147 +1,419 @@
-/* Optimizador DTF. Las mk-layer* son la lista de diseños. */
+/* Optimizador DTF. Botones, campos y grupos son del kit (ui.css). */
 
-.mk-layers {
+/* ---------- lienzo ---------- */
+/* El marco no scrollea (tiene el HUD y la zona de soltar): scrollea esto. */
+.dtf-scroll {
+  position: absolute;
+  inset: 0;
   display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-top: 0.6rem;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
 
-.mk-layer {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-2);
-  overflow: hidden;
-}
-.mk-layer.is-active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(51, 255, 136, 0.35);
+.dtf-scroll:focus-visible {
+  outline-offset: -2px;
 }
 
-.mk-layer-head {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.35rem 0.4rem;
-}
-
-.mk-icon {
-  padding: 0.3rem 0.45rem;
-  font-size: 0.75rem;
-  line-height: 1;
-}
-.mk-del:hover {
-  color: #ff6b6b;
-  border-color: #ff6b6b;
-}
-
-.mk-layer-body {
-  padding: 0.2rem 0.6rem 0.6rem;
-  border-top: 1px solid var(--border-soft);
-}
-
-/* ---------- Optimizador DTF ---------- */
 .dtf-sheets {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1.5rem;
+  gap: var(--sp-5);
   margin: auto;
-  padding: 0.25rem 0 1rem;
+  padding: var(--sp-4) var(--sp-4) 64px; /* abajo, lugar para la barra de información */
 }
-.dtf-sheet-label {
-  margin: 0 0 0.4rem;
-  font-size: 0.75rem;
-  color: var(--muted);
+
+.dtf-sheet {
+  margin: 0;
+}
+
+.dtf-sheet figcaption {
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
+
 .dtf-canvas {
   display: block;
   border-radius: 3px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-3);
+}
+
+.dtf-bad {
+  color: #ff8fa5;
+}
+
+.dtf-progress {
+  position: absolute;
+  z-index: var(--z-hud);
+  top: 12px;
+  left: 50%;
+  width: min(360px, calc(100% - 24px));
+  transform: translateX(-50%);
+  box-shadow: var(--shadow-2);
+}
+
+/* ---------- resumen fijo arriba del panel ---------- */
+.dtf-sum {
+  position: sticky;
+  z-index: var(--z-hud);
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px var(--sp-3);
+  margin: 0 -16px;
+  padding: 0 var(--sp-4) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 -16px 0 var(--panel); /* tapa el padding del panel: ahí se vería pasar la lista */
+}
+
+.dtf-sum p {
+  margin: 0;
+}
+
+.dtf-sum-main {
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dtf-sum-cost {
+  margin-left: var(--sp-2);
+  color: var(--accent);
+}
+
+.dtf-sum-tip {
+  grid-column: 1 / -1;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.dtf-sum-tip.is-error {
+  color: #ff8fa5;
+}
+
+.dtf-locked {
+  opacity: 0.55;
+}
+
+/* ---------- diseños ---------- */
+.dtf-list,
+.dtf-fill,
+.dtf-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.dtf-list:empty {
+  display: none;
+}
+
+.dtf-design {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+}
+
+.dtf-design.is-unplaced {
+  border-color: var(--danger-line);
+}
+
+.dtf-design-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
 }
 
 .dtf-thumb {
-  width: 30px;
-  height: 30px;
   flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-xs);
+  background: #cfd6d1; /* claro: los diseños para DTF suelen ser oscuros o de color pleno */
   object-fit: contain;
-  border-radius: 5px;
-  background: #cfd6d1;
 }
+
 .dtf-name {
   flex: 1;
   min-width: 0;
-  padding: 0 0.3rem;
-  font-size: 0.82rem;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-md);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.dtf-up .ui-ic {
+  transform: rotate(180deg);
+}
+
 .dtf-fields {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-.control-row.dtf-field {
-  grid-template-columns: 1fr;
-  gap: 0.25rem;
-}
-.dtf-field .control-label {
-  font-size: 0.72rem;
-  color: var(--muted);
-}
-.dtf-unplaced-msg {
-  display: none;
-  color: var(--danger);
-}
-.dtf-design.is-unplaced {
-  border-color: var(--danger);
-}
-.dtf-design.is-unplaced .dtf-unplaced-msg {
-  display: block;
-}
-.info.dtf-warn {
-  color: var(--danger);
-  border-color: var(--danger);
+  gap: var(--sp-2);
+  align-items: start;
 }
 
-.dtf-total {
-  margin: 0.55rem 0 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-  color: var(--accent);
+.dtf-fields .ui-label {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.dtf-fields .ui-input {
+  padding-left: 0.5rem;
+}
+
+.dtf-fields .has-unit .ui-input {
+  padding-right: 1.8rem;
+}
+
+.dtf-fields .ui-unit {
+  right: 0.5rem;
+}
+
+.dtf-quality,
+.dtf-cost {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
   font-variant-numeric: tabular-nums;
 }
 
-.dtf-free-list {
-  margin-top: 0.5rem;
-}
-.dtf-free-title {
-  margin: 0.6rem 0 0.25rem;
-  font-size: 0.72rem;
+.dtf-cost {
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
-.dtf-free-row {
+
+/* Semáforo: el color acompaña al texto, que ya lo dice. */
+.dtf-quality::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--level);
+}
+
+.dtf-quality[data-level="bien"] {
+  --level: var(--accent);
+  color: var(--muted);
+}
+
+.dtf-quality[data-level="justo"] {
+  --level: var(--warn);
+  color: var(--warn);
+}
+
+.dtf-quality[data-level="mal"] {
+  --level: var(--danger);
+  color: #ff8fa5;
+}
+
+.dtf-problem p {
+  margin: 0;
+}
+
+.dtf-problem .ui-btn-row {
+  margin-top: var(--sp-2);
+}
+
+/* ---------- relleno ---------- */
+.dtf-fill-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3);
+}
+
+.dtf-fill-row p {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+}
+
+.dtf-fill-row .ui-hint {
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+}
+
+/* ---------- ajustes ---------- */
+.dtf-presets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.dtf-free ol {
+  margin: 0 0 var(--sp-2);
+  padding-left: 1.5rem;
+  font-size: var(--fs-md);
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.dtf-free li::marker {
+  font-weight: 700;
+  color: var(--accent-2);
+}
+
+.dtf-free-title {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+/* ---------- mis pedidos ---------- */
+.dtf-orders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 50dvh;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.dtf-order {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  padding: 0.22rem 0;
-  font-size: 0.82rem;
-  font-variant-numeric: tabular-nums;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-3);
 }
-.dtf-free-n {
-  width: 1.35rem;
-  height: 1.35rem;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  border: 1px dashed var(--accent-2);
-  color: var(--accent-2);
-  font-size: 0.7rem;
-  font-weight: 700;
+
+.dtf-order-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-md);
+  overflow-wrap: anywhere;
+}
+
+.dtf-order-text span {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+/* ---------- celular ---------- */
+@media (max-width: 760px) {
+  .dtf-sum {
+    margin: 0 -14px;
+    padding: var(--sp-1) 14px var(--sp-2);
+    box-shadow: 0 -4px 0 var(--panel);
+  }
+
+  .dtf-sheets {
+    padding: var(--sp-3) var(--sp-3) 56px;
+  }
+
+  .dtf-stage .ui-dropzone {
+    gap: var(--sp-1);
+    padding: var(--sp-4) var(--sp-3);
+  }
+}
+
+/* Con la hoja abierta el lienzo mide un cuarto de pantalla: el estado vacío no
+   entra entero y el botón "Agregar diseños" ya está en el panel. */
+@media (max-width: 760px) {
+  .is-sheet-open .dtf-stage .ui-dropzone > .ui-ic,
+  .is-sheet-open .dtf-stage .ui-dropzone p {
+    display: none;
+  }
+}
+
+/* Celular acostado: el resumen fijo se comería el panel. */
+@media (max-height: 480px) {
+  .dtf-sum {
+    position: static;
+  }
+}
+
+/* ---------- resumen impreso ---------- */
+.dtf-print {
+  display: none;
+}
+
+@media print {
+  html:has(> .dtf-printing),
+  .dtf-printing {
+    height: auto;
+    background: #fff;
+  }
+
+  .dtf-printing > :not(.dtf-print) {
+    display: none !important;
+  }
+
+  .dtf-print {
+    display: block;
+    font-size: 11pt;
+    color: #000;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .dtf-print h1 {
+    margin: 0;
+    font-size: 18pt;
+  }
+
+  .dtf-print p {
+    margin: 4pt 0;
+  }
+
+  .dtf-print-total {
+    font-weight: 700;
+  }
+
+  .dtf-print table {
+    width: 100%;
+    margin: 12pt 0;
+    border-collapse: collapse;
+    font-size: 10pt;
+  }
+
+  .dtf-print th,
+  .dtf-print td {
+    padding: 4pt 6pt 4pt 0;
+    border-bottom: 1px solid #bbb;
+    text-align: left;
+  }
+
+  .dtf-print tr,
+  .dtf-print figure {
+    break-inside: avoid;
+  }
+
+  .dtf-print td img {
+    display: block;
+    width: 36pt;
+    height: 36pt;
+    background: #ddd;
+    object-fit: contain;
+  }
+
+  .dtf-print-sheets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12pt;
+  }
+
+  .dtf-print figure {
+    margin: 0;
+    font-size: 9pt;
+  }
+
+  .dtf-print .dtf-canvas {
+    box-shadow: 0 0 0 1px #999;
+  }
 }
