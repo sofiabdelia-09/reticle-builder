@@ -1,0 +1,398 @@
+/* Navegación lateral (prefijo nv-), la arma src/ui/nav.ts fuera de #app.
+   Escritorio: riel de 68px que se abre encima del contenido al pasar el mouse
+   (no empuja nada, así los lienzos no se redimensionan). Celular: un botón
+   flotante arriba a la izquierda y el menú a pantalla completa. */
+
+:root {
+  --nv-w: 68px;
+  --nv-w-open: 264px;
+}
+
+#app {
+  margin-left: var(--nv-w);
+}
+
+/* Cada pantalla entra con un fundido corto. */
+#app > * {
+  animation: nv-view-in 0.32s var(--ease) both;
+}
+
+@keyframes nv-view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.sh-brand-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--accent-gradient);
+  box-shadow: 0 0 0 1px rgba(51, 255, 136, 0.25), 0 4px 18px rgba(51, 255, 136, 0.28);
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.sh-brand-mark svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.nv {
+  position: fixed;
+  z-index: 50;
+  inset: 0 auto 0 0;
+  width: var(--nv-w);
+}
+
+.nv-toggle {
+  display: none;
+}
+
+.nv-panel {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--nv-w);
+  display: flex;
+  flex-direction: column;
+  padding: 12px 10px;
+  border-right: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(16, 24, 20, 0.92), rgba(8, 12, 10, 0.92));
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+  overflow: hidden;
+  transition: width 0.38s var(--ease), box-shadow 0.38s var(--ease), border-color 0.38s;
+}
+
+.nv:hover .nv-panel,
+.nv:focus-within .nv-panel {
+  width: var(--nv-w-open);
+  border-color: var(--accent-line);
+  box-shadow: 24px 0 70px rgba(0, 0, 0, 0.6), 1px 0 0 rgba(51, 255, 136, 0.12);
+}
+
+/* Lo que sólo se lee con el riel abierto. */
+.nv-label {
+  opacity: 0;
+  transform: translateX(-8px);
+  white-space: nowrap;
+  transition: opacity 0.2s, transform 0.3s var(--ease);
+}
+
+.nv:hover .nv-label,
+.nv:focus-within .nv-label {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(40ms + var(--i, 0) * 22ms);
+}
+
+.nv-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 8px;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.nv-brand:hover .sh-brand-mark {
+  transform: rotate(-8deg) scale(1.08);
+}
+
+.nv-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 18px;
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+
+.nv-group {
+  height: 26px;
+  margin-top: 10px;
+  padding: 0 14px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  line-height: 26px;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+/* Cerrado, el título de grupo es una rayita. */
+.nv-group::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  width: 16px;
+  height: 1px;
+  margin-top: 13px;
+  background: var(--border);
+  transition: opacity 0.2s;
+}
+
+.nv:hover .nv-group,
+.nv:focus-within .nv-group {
+  opacity: 1;
+}
+
+.nv:not(:hover):not(:focus-within) .nv-group {
+  opacity: 1;
+  color: transparent;
+}
+
+.nv:hover .nv-group::before,
+.nv:focus-within .nv-group::before {
+  opacity: 0;
+}
+
+.nv-item {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color var(--dur-1);
+}
+
+.nv-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  transition: transform 0.3s var(--ease), background var(--dur-1);
+}
+
+.nv-item:hover {
+  color: var(--text);
+}
+
+.nv-item:hover .nv-icon {
+  transform: scale(1.12);
+}
+
+.nv-item:not([aria-current]):hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.nv-item[aria-current] {
+  color: var(--text);
+}
+
+.nv-item[aria-current] .nv-icon {
+  color: var(--accent);
+  filter: drop-shadow(0 0 8px rgba(51, 255, 136, 0.55));
+}
+
+.nv-item:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: -2px;
+}
+
+/* El indicador se desliza de un ítem a otro al cambiar de pantalla. */
+.nv-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  border: 1px solid var(--accent-line);
+  border-radius: 14px;
+  background: linear-gradient(90deg, rgba(51, 255, 136, 0.16), rgba(34, 211, 238, 0.06));
+  box-shadow: 0 0 24px rgba(51, 255, 136, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  opacity: 0;
+  transition: transform 0.5s cubic-bezier(0.3, 1.35, 0.5, 1), height 0.3s var(--ease), opacity 0.3s;
+}
+
+.nv-indicator.is-on {
+  opacity: 1;
+}
+
+.nv-indicator::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: 12px;
+  bottom: 12px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+}
+
+.nv-foot {
+  flex: none;
+  margin: 8px 0 0;
+  padding: 0 14px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+/* El Estudio en pantalla completa tapa todo. */
+body:has(.tool-m3.is-immersive) .nv {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app > * {
+    animation: none;
+  }
+
+  .nv-panel,
+  .nv-label,
+  .nv-indicator,
+  .nv-icon {
+    transition: none;
+  }
+}
+
+/* ---------- celular ---------- */
+@media (max-width: 760px) {
+  #app {
+    margin-left: 0;
+  }
+
+  .nv {
+    inset: 0;
+    width: auto;
+    pointer-events: none;
+  }
+
+  .nv-toggle {
+    position: absolute;
+    top: 6px;
+    left: 8px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+    pointer-events: auto;
+    z-index: 2;
+  }
+
+  .nv-toggle:hover {
+    box-shadow: none;
+  }
+
+  .nv.is-open .nv-toggle .sh-brand-mark {
+    transform: rotate(90deg);
+  }
+
+  .nv-panel,
+  .nv:hover .nv-panel,
+  .nv:focus-within .nv-panel {
+    inset: 0;
+    width: auto;
+    padding: 64px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    border: none;
+    background: rgba(6, 10, 8, 0.94);
+    box-shadow: none;
+    opacity: 0;
+    visibility: hidden;
+    clip-path: circle(0 at 28px 26px);
+    transition: clip-path 0.5s var(--ease), opacity 0.25s, visibility 0s 0.5s;
+  }
+
+  .nv.is-open {
+    pointer-events: auto;
+  }
+
+  .nv.is-open .nv-panel {
+    opacity: 1;
+    visibility: visible;
+    clip-path: circle(150% at 28px 26px);
+    transition: clip-path 0.55s var(--ease), opacity 0.2s;
+  }
+
+  .nv-brand {
+    position: absolute;
+    top: 6px;
+    left: 56px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .nv-brand .sh-brand-mark {
+    display: none;
+  }
+
+  .nv-label,
+  .nv:hover .nv-label,
+  .nv:focus-within .nv-label {
+    opacity: 0;
+    transform: translateY(10px);
+    transition: none;
+  }
+
+  .nv.is-open .nv-label {
+    opacity: 1;
+    transform: none;
+    transition: opacity 0.3s, transform 0.4s var(--ease);
+    transition-delay: calc(120ms + var(--i, 0) * 35ms);
+  }
+
+  .nv-group,
+  .nv:not(:hover):not(:focus-within) .nv-group {
+    color: var(--muted);
+  }
+
+  .nv-group::before {
+    display: none;
+  }
+
+  .nv-item {
+    height: 56px;
+    font-size: 1.1rem;
+  }
+
+  .nv-icon {
+    height: 56px;
+  }
+
+  .nv-indicator::before {
+    display: none;
+  }
+
+  /* Las barras de arriba dejan lugar al botón del menú. */
+  #app .sh-bar,
+  #app .m3-topbar {
+    padding-left: 56px;
+  }
+
+  #app .m3-title em {
+    display: none;
+  }
+}

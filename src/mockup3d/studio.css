@@ -1967,11 +1967,6 @@
     display: none;
   }
 
-  /* El selector de herramientas hace de título: no entran los dos. */
-  .m3-title {
-    display: none;
-  }
-
   .m3-cta {
     gap: 10px;
     padding: 12px;

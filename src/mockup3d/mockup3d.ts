@@ -12,8 +12,6 @@ import { PRODUCTS, defaultOptions, getProduct, resolvePrintAreas } from './regis
 import { DEMO_ARTS, pickDemoArt, type DemoArt } from './demoart.ts';
 import { zipStore } from './zip.ts';
 import { createColorPicker } from '../colorpicker.ts';
-import { createBrand } from '../ui/brand.ts';
-import { createToolSwitch } from '../ui/toolswitch.ts';
 import { icon } from './ui-icons.ts';
 import { clearSession, defaultSession, hydrateArt, imageStore, loadSession, pruneImages, saveSession, type BgMode, type ImgFormat, type Session, type TabId, type ViewMode } from './ui-session.ts';
 import type { ArtAreaState, ArtHit, Backdrop, CameraView, OptionValue, PrintArea, ProductDef, ProductOption, Studio } from './types.ts';
@@ -381,7 +379,7 @@ function start(app: HTMLElement, restart: () => void): () => void {
   root.innerHTML = `
     <header class="m3-topbar">
       <div class="m3-top-left">
-        <h1 class="m3-title ui-sr">Estudio de Mockups 3D</h1>
+        <h1 class="m3-title"><span>Estudio de </span>Mockups <em>3D</em></h1>
       </div>
       <div class="m3-top-actions">
         <button type="button" class="m3-iconbtn" data-act="help" title="Atajos de teclado (?)" aria-label="Atajos de teclado">${icon('help')}</button>
@@ -497,10 +495,6 @@ function start(app: HTMLElement, restart: () => void): () => void {
     </div>
     <input type="file" class="m3-file" accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif" multiple hidden />
   `;
-  const toolSwitch = createToolSwitch('mockup');
-  root.querySelector('.m3-title')!.before(createBrand());
-  root.querySelector('.m3-title')!.after(toolSwitch.el);
-  disposers.push(toolSwitch.destroy);
   app.appendChild(root);
 
   const q = <T extends HTMLElement>(sel: string): T => root.querySelector<T>(sel)!;

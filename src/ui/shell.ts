@@ -1,9 +1,7 @@
 import { getTool, type ToolId } from '../tools.ts';
 import { button, type Button } from './controls.ts';
-import { createBrand } from './brand.ts';
 import { el } from './dom.ts';
 import { iconEl, type IconName } from './icons.ts';
-import { createToolSwitch } from './toolswitch.ts';
 
 export interface ShellAction {
   id: string;
@@ -32,7 +30,7 @@ export interface ShellOptions {
 
 export interface Shell {
   root: HTMLElement;
-  /** El <h1> con el nombre de la herramienta (oculto a la vista). */
+  /** El <h1> con el nombre de la herramienta . */
   title: HTMLElement;
   /** Zona de trabajo (<main>). Poné adentro un `.ui-canvas` para el marco. */
   stage: HTMLElement;
@@ -47,8 +45,8 @@ export interface Shell {
   destroy: () => void;
 }
 
-/** Armazón común: barra de 56px con la marca (lleva al inicio), el selector de
- *  herramientas y las acciones; abajo, lienzo y panel. Reemplaza todo el contenido de `app`. */
+/** Armazón común: barra de 56px con el nombre de la herramienta y sus
+ *  acciones (la navegación va en el riel lateral, ui/nav.ts); abajo, lienzo y panel. Reemplaza todo el contenido de `app`. */
 export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   const tool = getTool(opts.toolId);
   const full = opts.layout === 'full';
@@ -57,11 +55,8 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
   // ---- barra ----
   const bar = el('header', 'sh-bar');
   const left = el('div', 'sh-bar-left');
-  // El nombre visible va en el selector; el <h1> queda para lectores de
-  // pantalla y para el foco al cambiar de ruta.
-  const title = el('h1', 'ui-sr', tool.name);
-  const sw = createToolSwitch(tool.id);
-  left.append(createBrand(), title, sw.el);
+  const title = el('h1', 'sh-title', tool.name);
+  left.append(title);
 
   const right = el('div', 'sh-actions');
   const actions = new Map<string, Button>();
@@ -161,7 +156,6 @@ export function mountShell(app: HTMLElement, opts: ShellOptions): Shell {
     destroy() {
       observer?.disconnect();
       clearTimeout(resizeTimer);
-      sw.destroy();
     },
   };
 }

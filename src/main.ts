@@ -2,6 +2,7 @@ import './style.css';
 import { renderHome } from './home.ts';
 import { routePath } from './route.ts';
 import { toolByRoute, type ToolDef, type ToolId } from './tools.ts';
+import { mountNav } from './ui/nav.ts';
 
 const APP_NAME = 'Design Toolbox';
 
@@ -19,6 +20,7 @@ const LOADERS: Record<ToolId, () => Promise<Mount>> = {
 };
 
 const app = document.getElementById('app')!;
+const nav = mountNav();
 let cleanup: (() => void) | null = null;
 // Cada navegación toma un número: un import dinámico que resuelve tarde compara
 // el suyo contra el vigente y, si ya se navegó a otra ruta, no monta nada.
@@ -82,6 +84,7 @@ function route(focus: boolean): void {
     cleanup = null;
   }
   document.title = tool ? `${tool.name} · ${APP_NAME}` : APP_NAME;
+  nav.setActive(tool?.id ?? null);
   app.scrollTop = 0;
   window.scrollTo(0, 0);
 
