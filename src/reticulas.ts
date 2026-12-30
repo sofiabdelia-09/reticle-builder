@@ -43,7 +43,7 @@ function loadConfig(): GridConfig {
   const out = cfg as unknown as Record<string, unknown>;
   for (const key of Object.keys(DEFAULT_CONFIG) as Array<keyof GridConfig>) {
     const v = raw[key];
-    if (typeof v !== typeof DEFAULT_CONFIG[key]) continue;
+    if (typeof v !== typeof DEFAULT_CONFIG[key] || typeof v === 'object') continue;
     if (typeof v === 'number') {
       if (!Number.isFinite(v) || v < 0 || (v === 0 && positive.includes(key))) continue;
       if (/Opacity$/.test(key) && v > 1) continue;
@@ -106,7 +106,7 @@ function inspect(cfg: GridConfig): Report {
     const noRows = g.margin.h > 0 && g.margin.h <= (cfg.rows - 1) * cfg.gutterRow * f;
     if (noCols) errors.gutterColumn = `No entran ${cfg.columns} columnas con este medianil.`;
     if (noRows) errors.gutterRow = `No entran ${cfg.rows} filas con este medianil.`;
-    if (!Object.keys(errors).length) errors.columns = 'La retícula no entra en la página.';
+    if (!Object.keys(errors).length) errors.columns = 'No entra en la página: probá con menos columnas o filas.';
   }
   return { valid: g.valid, errors, info };
 }
@@ -114,12 +114,10 @@ function inspect(cfg: GridConfig): Report {
 /** `reticula-A4-vertical-12x1`, `cuadricula-800x600px-10x10px`… sin extensión. */
 function fileName(cfg: GridConfig): string {
   const u = cfg.unit;
+  const { w, h } = pageDimsMM(cfg);
+  const f = MM_PER_UNIT[u];
   const page =
-    cfg.pageSize === 'Personalizada'
-      ? cfg.orientation === 'horizontal'
-        ? `${round(cfg.customH)}x${round(cfg.customW)}${u}`
-        : `${round(cfg.customW)}x${round(cfg.customH)}${u}`
-      : `${cfg.pageSize}-${cfg.orientation}`;
+    cfg.pageSize === 'Personalizada' ? `${round(w / f)}x${round(h / f)}${u}` : `${cfg.pageSize}-${cfg.orientation}`;
   return safeFileName(
     cfg.gridType === 'modular'
       ? `reticula-${page}-${cfg.columns}x${cfg.rows}`

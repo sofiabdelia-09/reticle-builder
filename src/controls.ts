@@ -15,7 +15,7 @@ import {
 // el kit. Las medidas están siempre en la unidad de trabajo (`cfg.unit`).
 
 type When = (cfg: GridConfig) => boolean;
-type KeysOf<T> = { [K in keyof GridConfig]: GridConfig[K] extends T ? K : never }[keyof GridConfig];
+type KeysOf<T> = { [K in keyof GridConfig]-?: GridConfig[K] extends T ? K : never }[keyof GridConfig];
 
 interface NumberDef {
   key: KeysOf<number>;
