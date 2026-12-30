@@ -1,121 +1,210 @@
-/* Generador de Pixel Art. */
+/* Generador de Pixel Art. El resto de la interfaz es del kit (ui.css). */
 
-.pa-canvas-wrap {
-  position: relative;
-  flex: none;
-  border-radius: 4px;
-  overflow: hidden;
-  /* ajedrez para zonas transparentes */
-  background-color: #1b1b1b;
-  background-image:
-    linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
-    linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
-    linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
-  background-size: 16px 16px;
-  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6), 0 0 1px rgba(51, 255, 136, 0.25);
-}
-
-.pa-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-  cursor: crosshair;
-  touch-action: none;
-}
-
-.pa-grid-overlay {
+/* ---------- lienzo ---------- */
+.px-view {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px);
-  background-position: 0 0;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none; /* el dedo dibuja: ni scroll ni zoom de la página */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.pa-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 0.6rem;
+.px-view.is-hand {
+  cursor: grab;
 }
 
-.pa-sw {
-  position: relative;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+.px-view.is-panning {
+  cursor: grabbing;
 }
-.pa-sw:hover {
-  transform: translateY(-1px);
-}
-.pa-sw.is-active {
-  box-shadow: 0 0 0 2px var(--accent), 0 0 10px rgba(51, 255, 136, 0.5);
-  border-color: transparent;
-}
-.pa-sw-del {
+
+/* Lo ubica y dimensiona pixelartview.ts. */
+.px-board {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-size: 11px;
-  line-height: 13px;
-  text-align: center;
-}
-.pa-sw-del:hover {
-  color: #ff6b6b;
-  border-color: #ff6b6b;
+  top: 0;
+  left: 0;
+  box-shadow: var(--shadow-3), 0 0 0 1px var(--border);
 }
 
-.pa-custom-actions,
-.pa-brush-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+.px-pixels,
+.px-original {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
-.pa-custom-actions .cp-swatch,
-.pa-brush-row .cp-swatch {
-  width: 46px;
+
+.px-pixels {
+  image-rendering: pixelated;
+}
+
+.px-original {
+  background: var(--surface-canvas);
+}
+
+.px-lines {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.3) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.3) 1px, transparent 1px);
+}
+
+/* Celdas que va a tocar el pincel: doble línea, para verse sobre cualquier color. */
+.px-cursor {
+  position: absolute;
+  box-shadow: 0 0 0 1px #000, 0 0 0 2px #fff;
+  pointer-events: none;
+}
+
+.px-original ~ .px-cursor {
+  display: none;
+}
+
+/* ---------- barra de dibujo ---------- */
+.px-tools {
+  top: 50%;
+  left: calc(var(--sp-3) * 2);
+  flex-direction: column;
+  max-height: calc(100% - var(--sp-5) * 2);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  transform: translateY(-50%);
+}
+
+.px-tools > * {
   flex: none;
 }
-.pa-eraser.is-active {
-  background: linear-gradient(135deg, var(--accent), #19c96a);
-  color: #04140a;
-  border-color: transparent;
-  font-weight: 700;
+
+.px-tools .cp-swatch {
+  width: 28px;
+  height: 28px;
+  margin: 3px;
+  border-color: var(--field-border);
+  border-radius: var(--r-sm);
 }
 
-.pa-import {
-  margin-top: 0.6rem;
+.px-sep {
+  width: 20px;
+  height: 1px;
+  margin: 3px 0;
+  background: var(--surface-glass-border);
+}
+
+.px-zoom-value {
+  min-width: 56px;
+  padding: 0 var(--sp-1);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- panel ---------- */
+.px-swatches {
+  max-height: 190px;
+  padding: 5px; /* lugar para el anillo del color elegido */
+  margin: -5px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.px-palettes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+
+.px-palette {
+  min-width: 0;
+  min-height: 56px;
+  padding: var(--sp-2) 10px;
+}
+
+.px-palette-name {
+  display: block;
+  margin-bottom: 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.px-palette-note {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.px-strip {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  height: 14px;
+  border-radius: var(--r-xs);
+  overflow: hidden;
 }
-.pa-import textarea {
-  font: inherit;
-  font-size: 0.8rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  padding: 0.5rem;
-  background: var(--panel);
+
+.px-strip > span {
+  flex: 1;
+}
+
+.px-result {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.px-result b {
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  width: 100%;
-  resize: vertical;
 }
-.pa-import textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(51, 255, 136, 0.15);
+
+/* El kit trae una sola flecha, hacia la izquierda. */
+.px-up .ui-ic {
+  transform: rotate(90deg);
+}
+
+.px-right .ui-ic {
+  transform: rotate(180deg);
+}
+
+.px-down .ui-ic {
+  transform: rotate(-90deg);
+}
+
+@media (pointer: coarse) {
+  .px-tools .cp-swatch {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* ---------- celular: las herramientas van en una tira bajo el lienzo ---------- */
+@media (max-width: 760px) {
+  .px-stage {
+    gap: var(--sp-2);
+    overflow: hidden;
+  }
+
+  .px-tools {
+    position: static;
+    flex: none;
+    flex-direction: row;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: auto hidden;
+    overscroll-behavior: contain;
+    transform: none;
+  }
+
+  .px-sep {
+    width: 1px;
+    height: 20px;
+    margin: 0 3px;
+  }
+
+  /* Se acerca con dos dedos; los datos de la grilla no entran sin tapar el dibujo. */
+  .px-zoom-step,
+  .px-info {
+    display: none;
+  }
 }

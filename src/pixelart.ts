@@ -1,1295 +1,869 @@
-import { isHex } from './color.ts';
+// Generador de Pixel Art: pantalla. El documento y la sesión están en
+// pixelartdoc.ts, el lienzo en pixelartview.ts y el panel en pixelartpanel.ts.
 import { createColorPicker } from './colorpicker.ts';
-import { PALETTES } from './palettes.ts';
-import { mountShell } from './ui/shell.ts';
-import { downloadBlob } from './ui/download.ts';
+import { sendToTool, takeHandoff } from './handoff.ts';
+import {
+  DEFAULT_PREFS,
+  DEFAULT_SETTINGS,
+  cleanColors,
+  clearEdits,
+  composeDoc,
+  cropOp,
+  editDoc,
+  frameDoc,
+  guessEdits,
+  legacySession,
+  lostEdits,
+  quantizeOpts,
+  readPrefs,
+  readSettings,
+  rebuildDoc,
+  samplesFromGrid,
+  sessionFromJSON,
+  sessionToJSON,
+  type FrameOp,
+  type PixelDoc,
+  type Prefs,
+  type Settings,
+} from './pixelartdoc.ts';
+import { constrain, drawPoints, drawShape, fillAt, isShape, type DrawOpts, type Tool } from './pixelartdraw.ts';
+import { exportPlan, pngBlob, pxText, svgText, type ExportPlan } from './pixelartexport.ts';
+import { iconButton } from './pixelarticons.ts';
+import { createPixelPanel } from './pixelartpanel.ts';
+import { createPixelView } from './pixelartview.ts';
 import {
   cornerColor,
   distinctColors,
-  drawGrid,
-  gridFromImage,
-  gridFromSVG,
-  gridToPNG,
-  gridToSVG,
-  type Cell,
+  parseGridSVG,
+  quantizeSamples,
+  sampleImage,
+  type ImportedSVG,
   type PixelGrid,
+  type SampledGrid,
 } from './pixelize.ts';
+import { interpolateStroke, replaceColor, type MirrorAxis, type Point } from './pixeltools.ts';
+import { PALETTES } from './palettes.ts';
+import { getTool } from './tools.ts';
+import { alertDialog, confirmDialog } from './ui/dialog.ts';
+import { el } from './ui/dom.ts';
+import { downloadBlob } from './ui/download.ts';
+import { createDropzone } from './ui/dropzone.ts';
+import { mountShell } from './ui/shell.ts';
+import { toast } from './ui/toast.ts';
 
 const CUSTOM_KEY = 'dt-pixelart-palette';
-const CC_PALETTE_KEY = 'dt-palette'; // "Mi paleta" del Conversor de Color
-
-// Lee la paleta guardada en el Conversor de Color (lista de HEX en localStorage).
-function loadCCPalette(): string[] {
-  try {
-    const raw = localStorage.getItem(CC_PALETTE_KEY);
-    const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-const SESSION_KEY = 'dt-pixelart-session'; // autosave del trabajo en curso
-const SESSION_MAX_DIM = 1200; // tope de la copia de imagen que se guarda
-
-// Copia acotada de la imagen (PNG, conserva transparencia) para persistir sin
-// reventar el cupo de localStorage; alcanza para re-pixelar.
-function cappedDataURL(img: HTMLImageElement): string {
-  const iw = img.naturalWidth || img.width;
-  const ih = img.naturalHeight || img.height;
-  let w = iw;
-  let h = ih;
-  const m = Math.max(iw, ih);
-  if (m > SESSION_MAX_DIM) {
-    const r = SESSION_MAX_DIM / m;
-    w = Math.max(1, Math.round(iw * r));
-    h = Math.max(1, Math.round(ih * r));
-  }
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  c.getContext('2d')!.drawImage(img, 0, 0, w, h);
-  return c.toDataURL('image/png');
-}
-
-// Parsea una lista de HEX pegada (una por línea, o separadas por coma/espacio).
-function parseHexList(text: string): string[] {
-  const out: string[] = [];
-  for (let token of text.split(/[\s,;]+/)) {
-    token = token.trim();
-    if (!token) continue;
-    if (!token.startsWith('#')) token = '#' + token;
-    if (isHex(token)) {
-      const hex = token.toUpperCase();
-      if (!out.includes(hex)) out.push(hex);
-    }
-  }
-  return out;
-}
-
-const TEMPLATE = `
-        <div id="pa-stage" class="pa-stage">
-          <div class="pa-empty" id="pa-empty">
-            <p>Subí una imagen o arrastrala acá para empezar.</p>
-          </div>
-          <div class="pa-canvas-wrap" id="pa-canvas-wrap" hidden>
-            <canvas id="pa-canvas" class="pa-canvas"></canvas>
-            <div class="pa-grid-overlay" id="pa-grid-overlay"></div>
-          </div>
-        </div>
-        <p id="pa-info" class="info"></p>`;
-
-interface State {
-  img: HTMLImageElement | null;
-  cols: number;
-  cellPx: number;
-  grayscale: boolean;
-  alphaThreshold: number; // 0..1
-  removeBg: boolean;
-  bgColor: string; // HEX del fondo a quitar
-  bgTolerance: number; // 0..1
-  paletteId: string; // 'original' | 'custom' | 'p0'..'pN'
-  brush: string; // HEX
-  brushSize: number; // lado del pincel en celdas (1 = una celda)
-  erasing: boolean;
-  showGrid: boolean;
-  zoom: number; // 1 = ajustar a la vista; >1 = acercar
-  isolate: string | null; // color aislado (modo capa)
-  grid: PixelGrid | null;
-}
-
-// Una entrada de historial: la grilla completa + los ajustes que la generan,
-// así deshacer/rehacer funciona también cuando cambia la resolución o la paleta.
-interface Snapshot {
-  grid: PixelGrid;
-  cols: number;
-  cellPx: number;
-  grayscale: boolean;
-  alphaThreshold: number;
-  removeBg: boolean;
-  bgColor: string;
-  bgTolerance: number;
-  paletteId: string;
-}
-
+const CONVERTER_KEY = 'dt-palette'; // paleta activa del Conversor de Color
+const SESSION_KEY = 'dt-pixelart-session';
+const IMAGE_KEY = 'dt-pixelart-image'; // aparte: pesa mucho y cambia poco
+const MAX_SAVED_SIDE = 1200; // el pixelado tampoco mira más resolución que esta
 const MAX_HISTORY = 50;
 
+// --------------------------------------------------------- almacenamiento ----
+
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function store(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false; // sin lugar o sin permiso
+  }
+}
+
+function parseJson(text: string | null): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+const loadColors = (key: string): string[] => cleanColors(parseJson(readStored(key)));
+
+// --------------------------------------------------------------- imágenes ----
+
+/** null si el navegador no puede abrirla. */
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img.naturalWidth && img.naturalHeight ? img : null);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function shrink(img: HTMLImageElement): HTMLCanvasElement {
+  const r = Math.min(1, MAX_SAVED_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * r));
+  c.height = Math.max(1, Math.round(img.naturalHeight * r));
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** La imagen original con el mismo encuadre que el dibujo, para comparar. */
+function framedOriginal(img: HTMLImageElement, ops: FrameOp[]): HTMLCanvasElement {
+  return ops.reduce((src, op) => {
+    const { width: w, height: h } = src;
+    const c = document.createElement('canvas');
+    c.width = op.t === 'crop' ? Math.max(1, Math.round(op.w * w)) : w;
+    c.height = op.t === 'crop' ? Math.max(1, Math.round(op.h * h)) : h;
+    const ctx = c.getContext('2d')!;
+    if (op.t === 'crop') ctx.drawImage(src, -op.x * w, -op.y * h);
+    else if (op.t === 'flip') {
+      if (op.axis === 'x') ctx.setTransform(-1, 0, 0, 1, w, 0);
+      else ctx.setTransform(1, 0, 0, -1, 0, h);
+      ctx.drawImage(src, 0, 0);
+    } else {
+      const wrap = (v: number, n: number): number => (((v * n) % n) + n) % n;
+      const [x, y] = [wrap(op.dx, w), wrap(op.dy, h)];
+      for (const ox of [x, x - w]) for (const oy of [y, y - h]) ctx.drawImage(src, ox, oy);
+    }
+    return c;
+  }, shrink(img));
+}
+
+// --------------------------------------------------------------- pantalla ----
+
+const TOOLS: Array<{ id: Tool; icon: Parameters<typeof iconButton>[0]; label: string; key: string }> = [
+  { id: 'brush', icon: 'brush', label: 'Pincel', key: 'B' },
+  { id: 'eraser', icon: 'eraser', label: 'Goma', key: 'E' },
+  { id: 'bucket', icon: 'bucket', label: 'Balde', key: 'G' },
+  { id: 'picker', icon: 'pipette', label: 'Cuentagotas', key: 'I' },
+  { id: 'line', icon: 'line', label: 'Línea', key: 'L' },
+  { id: 'rect', icon: 'rect', label: 'Rectángulo', key: 'R' },
+  { id: 'ellipse', icon: 'ellipse', label: 'Elipse', key: 'O' },
+  { id: 'hand', icon: 'hand', label: 'Mover la vista', key: 'H' },
+];
+
 export function mountPixelArt(app: HTMLElement): () => void {
+  let alive = true;
+
+  // Los avisos con acción tocan el estado: se cierran al salir de la pantalla.
+  const closers: Array<() => void> = [];
+  const offer = (text: string, label: string, onClick: () => void, kind?: 'ok'): void =>
+    void closers.push(toast(text, { kind, action: { label, onClick } }));
+
+  // ---- estado ----
+  let settings: Settings = { ...DEFAULT_SETTINGS, customPalette: loadColors(CUSTOM_KEY) };
+  let prefs: Prefs = { ...DEFAULT_PREFS };
+  let doc: PixelDoc | null = null;
+  let img: HTMLImageElement | null = null;
+  let imageId: string | null = null;
+  let source: PixelGrid | null = null; // grilla de partida cuando no hay imagen
+  let tool: Tool = 'brush';
+  let isolate: string | null = null;
+  let comparing = false;
+  let spaceDown = false;
+
   const shell = mountShell(app, {
     toolId: 'pixel',
     actions: [
-      { id: 'png', label: 'Exportar PNG', icon: 'image', onClick: () => exportPNG() },
-      { id: 'svg', label: 'Exportar SVG', icon: 'download', variant: 'primary', onClick: () => exportSVG() },
+      { id: 'png', label: 'Exportar PNG', icon: 'image', disabled: true, onClick: exportPNG },
+      { id: 'svg', label: 'Exportar SVG', icon: 'download', variant: 'primary', disabled: true, onClick: exportSVG },
     ],
-    onStageResize: () => fitCanvas(),
+    onStageResize: () => view.layout(),
   });
-  shell.stage.classList.add('stage');
-  shell.stage.innerHTML = TEMPLATE;
+  shell.stage.classList.add('px-stage');
 
-  const stage = app.querySelector<HTMLElement>('#pa-stage')!;
-  const empty = app.querySelector<HTMLElement>('#pa-empty')!;
-  const canvasWrap = app.querySelector<HTMLElement>('#pa-canvas-wrap')!;
-  const canvas = app.querySelector<HTMLCanvasElement>('#pa-canvas')!;
-  const gridOverlay = app.querySelector<HTMLElement>('#pa-grid-overlay')!;
-  const info = app.querySelector<HTMLElement>('#pa-info')!;
-  const controls = shell.panel;
+  // ================================================== lienzo y controles ====
+  const frame = el('div', 'ui-canvas');
+  const drop = createDropzone({
+    title: 'Convertí una imagen en pixel art',
+    text: 'Arrastrala acá o elegila. También podés reabrir un SVG exportado. Nada se sube: todo queda en tu computadora.',
+    buttonLabel: 'Elegir imagen',
+    accept: 'image/*,.svg',
+    target: frame,
+    onFiles: ([file]) => void openFile(file),
+    onReject: () => toast('Ese archivo no es una imagen.', { kind: 'error' }),
+  });
 
-  const state: State = {
-    img: null,
-    cols: 64,
-    cellPx: 16,
-    grayscale: false,
-    alphaThreshold: 0.5,
-    removeBg: false,
-    bgColor: '#FFFFFF',
-    bgTolerance: 0.12,
-    paletteId: 'original',
-    brush: '#000000',
-    brushSize: 1,
-    erasing: false,
-    showGrid: false,
-    zoom: 1,
-    isolate: null,
-    grid: null,
-  };
+  const svgInput = el('input', 'ui-sr');
+  svgInput.type = 'file';
+  svgInput.accept = '.svg,image/svg+xml';
+  svgInput.tabIndex = -1;
+  svgInput.setAttribute('aria-hidden', 'true');
+  svgInput.addEventListener('change', () => {
+    const file = svgInput.files?.[0];
+    svgInput.value = '';
+    if (file) void openFile(file, true);
+  });
 
-  let customPalette: string[] = loadCustom();
+  const isPhone = window.matchMedia('(max-width: 760px)');
+  const view = createPixelView({
+    insets: () =>
+      isPhone.matches
+        ? { top: history.offsetHeight + 20, right: 8, bottom: 8, left: 8 }
+        : { top: history.offsetHeight + 24, right: 24, bottom: info.offsetHeight + 28, left: tools.offsetWidth + 28 },
+    panning: () => tool === 'hand' || spaceDown,
+    onStart: startStroke,
+    onMove: moveStroke,
+    onEnd: endStroke,
+    onCancel: cancelStroke,
+    onZoom: (z) => fitBtn.setLabel(`${Math.round(z * 100)}%`),
+  });
 
-  // ---- historial (deshacer / rehacer) ----
-  let undoStack: Snapshot[] = [];
-  let redoStack: Snapshot[] = [];
-  let liveSnapTaken = false; // evita una entrada por cada tick al arrastrar
-  let renderHistory = (): void => {};
-  let renderLayers = (): void => {};
-  let renderZoom = (): void => {};
+  // ---- barra de dibujo ----
+  const tools = el('div', 'ui-hud px-tools');
+  tools.setAttribute('role', 'toolbar');
+  tools.setAttribute('aria-label', 'Herramientas de dibujo');
+  const brushPicker = createColorPicker({
+    getColor: () => prefs.brush,
+    getAlpha: () => 1,
+    hasAlpha: false,
+    onChange: (hex) => {
+      shownBrush = hex.toUpperCase();
+      setPrefs({ brush: shownBrush });
+    },
+  });
+  let shownBrush = prefs.brush;
+  brushPicker.swatch.title = 'Color del pincel';
+  brushPicker.swatch.setAttribute('aria-label', 'Color del pincel');
+  const toolBtns = TOOLS.map((t) => ({ id: t.id, b: iconButton(t.icon, t.label, () => setTool(t.id), t.key) }));
+  const mirrorBtn = iconButton('symmetryX', 'Dibujar en espejo', () => setPrefs({ symmetryX: !prefs.symmetryX }), 'M');
+  tools.append(brushPicker.swatch, ...toolBtns.map((t) => t.b), el('span', 'px-sep'), mirrorBtn);
 
-  function snap(): Snapshot {
-    const g = state.grid!;
-    return {
-      grid: { cols: g.cols, rows: g.rows, cells: g.cells.slice() },
-      cols: state.cols,
-      cellPx: state.cellPx,
-      grayscale: state.grayscale,
-      alphaThreshold: state.alphaThreshold,
-      removeBg: state.removeBg,
-      bgColor: state.bgColor,
-      bgTolerance: state.bgTolerance,
-      paletteId: state.paletteId,
-    };
+  // ---- historial y vista ----
+  const history = el('div', 'ui-hud ui-hud--tl');
+  const undoBtn = iconButton('undo', 'Deshacer', undo, 'Ctrl+Z');
+  const redoBtn = iconButton('redo', 'Rehacer', redo, 'Ctrl+Shift+Z');
+  history.append(undoBtn, redoBtn);
+
+  const viewHud = el('div', 'ui-hud ui-hud--tr');
+  const zoomOut = iconButton('minus', 'Alejar', () => view.zoomBy(1 / 1.4), '-');
+  const zoomIn = iconButton('plus', 'Acercar', () => view.zoomBy(1.4), '+');
+  zoomOut.classList.add('px-zoom-step');
+  zoomIn.classList.add('px-zoom-step');
+  const fitBtn = iconButton('fit', '100%', () => view.fit());
+  fitBtn.className = 'ui-btn ui-btn--ghost px-zoom-value';
+  fitBtn.querySelector('svg')!.remove();
+  fitBtn.querySelector('span')!.className = 'ui-btn-label';
+  fitBtn.title = 'Ver la imagen entera (0)';
+  const linesBtn = iconButton('grid', 'Mostrar la grilla', () => setPrefs({ showGrid: !prefs.showGrid }), 'Q');
+  const compareBtn = iconButton('eye', 'Ver la imagen original', () => setComparing(!comparing), 'C');
+  viewHud.append(zoomOut, fitBtn, zoomIn, linesBtn, compareBtn);
+
+  const info = el('p', 'ui-hud ui-hud--bottom ui-hud--info px-info');
+  frame.append(view.el, drop.el, history, viewHud, info);
+  shell.stage.append(frame, tools, svgInput);
+
+  const panel = createPixelPanel({
+    settings: () => settings,
+    prefs: () => prefs,
+    doc: () => doc,
+    hasImage: () => !!img,
+    isolate: () => isolate,
+    converterPalette: () => loadColors(CONVERTER_KEY),
+    activePalette: () => paletteOf(settings),
+    change,
+    setPrefs,
+    setIsolate(hex) {
+      isolate = hex;
+      refresh();
+    },
+    openImage: () => drop.open(),
+    openSVG: () => svgInput.click(),
+    cornerBackground() {
+      if (img) change({ bgColor: cornerColor(img), removeBg: true });
+    },
+    replaceIsolated(to) {
+      if (!doc || !isolate) return;
+      const from = isolate;
+      if (to === 'brush') isolate = prefs.brush;
+      commit(replaceColor(doc.grid, from, to === 'brush' ? prefs.brush : null));
+    },
+    frame: applyFrame,
+    shift(dx, dy) {
+      if (doc) applyFrame({ t: 'shift', dx: dx / doc.grid.cols, dy: dy / doc.grid.rows });
+    },
+    crop() {
+      const op = doc && cropOp(doc.grid);
+      if (op) applyFrame(op);
+      else toast('No hay bordes transparentes para recortar.');
+    },
+    discardEdits() {
+      if (!doc?.edits.size) return;
+      pushHistory();
+      doc = clearEdits(doc);
+      refresh();
+      offer('Se descartaron los retoques.', 'Deshacer', undo);
+    },
+    exportPNG,
+    exportSVG,
+    copyPNG: () => void copyPNG(),
+    sendToDtf: () => void sendToDtf(),
+  });
+  shell.panel.append(panel.el);
+
+  // ============================================================= dibujo ====
+  function paletteOf(s: Settings): string[] | null {
+    const list =
+      s.paletteId === 'custom'
+        ? s.customPalette
+        : s.paletteId === 'cc'
+          ? loadColors(CONVERTER_KEY)
+          : (PALETTES.find((p) => p.id === s.paletteId)?.colors ?? []);
+    return list.length ? list : null;
   }
 
-  function applySnap(s: Snapshot): void {
-    state.grid = { cols: s.grid.cols, rows: s.grid.rows, cells: s.grid.cells.slice() };
-    state.cols = s.cols;
-    state.cellPx = s.cellPx;
-    state.grayscale = s.grayscale;
-    state.alphaThreshold = s.alphaThreshold;
-    state.removeBg = s.removeBg;
-    state.bgColor = s.bgColor;
-    state.bgTolerance = s.bgTolerance;
-    state.paletteId = s.paletteId;
-    state.isolate = null;
-    buildControls(); // refleja los ajustes restaurados en el panel
-    paint();
-    fitCanvas();
-    updateInfo();
-    renderLayers();
-    renderHistory();
+  // El muestreo de la imagen es lo caro: si sólo cambian los colores se reusa.
+  let samples: { from: unknown; key: string; data: SampledGrid } | null = null;
+  function pixelate(s: Settings): PixelGrid {
+    const from = img ?? source!;
+    const key = img
+      ? [s.cols, s.alphaThreshold, ...(s.removeBg ? [s.bgColor, s.bgTolerance, s.bgMode] : [])].join('|')
+      : '';
+    if (!samples || samples.from !== from || samples.key !== key) {
+      const data = img
+        ? sampleImage(img, s.cols, {
+            alphaThreshold: s.alphaThreshold,
+            bg: s.removeBg ? s.bgColor : null,
+            bgTolerance: s.bgTolerance,
+            bgMode: s.bgMode,
+          })
+        : samplesFromGrid(source!);
+      samples = { from, key, data };
+    }
+    return quantizeSamples(samples.data, quantizeOpts(s, paletteOf(s)));
   }
 
-  function resetHistory(): void {
-    undoStack = [];
-    redoStack = [];
-    liveSnapTaken = false;
-    renderHistory();
+  /** Pone la pantalla al día con el documento. */
+  function refresh(): void {
+    stroke = null;
+    const has = !!doc;
+    drop.el.hidden = has;
+    for (const e of [view.el, history, viewHud, info, tools]) e.hidden = !has;
+    shell.action('png').disabled = !has;
+    shell.action('svg').disabled = !has;
+    if (doc) {
+      if (isolate && !doc.grid.cells.includes(isolate)) isolate = null;
+      view.draw(doc.grid, isolate);
+      const { cols, rows } = doc.grid;
+      const items: Array<[string, string | number]> = [
+        ['Grilla', `${cols} × ${rows}`],
+        ['Colores', distinctColors(doc.grid).length],
+      ];
+      if (doc.edits.size) items.push(['Retoques', doc.edits.size]);
+      info.replaceChildren(
+        ...items.map(([name, value]) => {
+          const item = el('span', undefined, `${name} `);
+          item.append(el('b', undefined, String(value)));
+          return item;
+        }),
+      );
+      view.layout();
+    }
+    undoBtn.disabled = !undoStack.length;
+    redoBtn.disabled = !redoStack.length;
+    if (comparing) showOriginal();
+    syncControls();
+    scheduleSave();
   }
 
-  // Guarda el estado actual ANTES de un cambio, para poder deshacerlo.
+  function syncControls(): void {
+    for (const t of toolBtns) t.b.setAttribute('aria-pressed', String(t.id === tool));
+    mirrorBtn.setAttribute('aria-pressed', String(prefs.symmetryX));
+    linesBtn.setAttribute('aria-pressed', String(prefs.showGrid));
+    compareBtn.setAttribute('aria-pressed', String(comparing));
+    compareBtn.disabled = !img;
+    if (shownBrush !== prefs.brush) {
+      shownBrush = prefs.brush;
+      brushPicker.sync();
+    }
+    view.setGridLines(prefs.showGrid);
+    view.setCursorSize(tool === 'brush' || tool === 'eraser' || tool === 'line' ? prefs.brushSize : 1);
+    view.el.classList.toggle('is-hand', tool === 'hand' || spaceDown);
+    panel.sync();
+  }
+
+  function setTool(t: Tool): void {
+    tool = t;
+    syncControls();
+  }
+
+  function setPrefs(patch: Partial<Prefs>): void {
+    prefs = { ...prefs, ...patch };
+    if (patch.brush && tool === 'eraser') tool = 'brush'; // elegir un color es querer pintar
+    syncControls();
+    scheduleSave();
+  }
+
+  let framed: { img: HTMLImageElement; ops: FrameOp[]; canvas: HTMLCanvasElement } | null = null;
+  function showOriginal(): void {
+    if (!comparing || !img || !doc) {
+      view.setOverlay(null);
+      return;
+    }
+    if (framed?.img !== img || framed.ops !== doc.ops) framed = { img, ops: doc.ops, canvas: framedOriginal(img, doc.ops) };
+    view.setOverlay(framed.canvas);
+  }
+  function setComparing(on: boolean): void {
+    comparing = on && !!img;
+    showOriginal();
+    syncControls();
+  }
+
+  // ========================================================== historial ====
+  let undoStack: PixelDoc[] = [];
+  let redoStack: PixelDoc[] = [];
+
   function pushHistory(): void {
-    if (!state.grid) return;
-    undoStack.push(snap());
+    if (!doc) return;
+    undoStack.push(doc);
     if (undoStack.length > MAX_HISTORY) undoStack.shift();
     redoStack = [];
-    renderHistory();
-  }
-  const beginEdit = pushHistory;
-
-  // Una sola entrada por "gesto" continuo (arrastrar un slider / color picker).
-  function liveSnap(): void {
-    if (!liveSnapTaken && state.grid) {
-      pushHistory();
-      liveSnapTaken = true;
-    }
   }
 
+  function travel(from: PixelDoc[], to: PixelDoc[]): void {
+    if (!doc || stroke || !from.length) return;
+    gesture = null;
+    to.push(doc);
+    doc = from.pop()!;
+    useSettings(doc.settings);
+    refresh();
+  }
   function undo(): void {
-    if (!state.grid || !undoStack.length) return;
-    redoStack.push(snap());
-    applySnap(undoStack.pop()!);
-    scheduleSave();
+    travel(undoStack, redoStack);
   }
-
   function redo(): void {
-    if (!state.grid || !redoStack.length) return;
-    undoStack.push(snap());
-    applySnap(redoStack.pop()!);
-    scheduleSave();
+    travel(redoStack, undoStack);
   }
 
-  // ---- autosave en localStorage (para no perder el progreso al salir/volver) ----
-  let imgDataURL: string | null = null;
-  let saveTimer: number | null = null;
-
-  function scheduleSave(): void {
-    if (saveTimer != null) clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(saveSession, 500);
+  function useSettings(next: Settings): void {
+    if (next.customPalette.join() !== settings.customPalette.join()) store(CUSTOM_KEY, JSON.stringify(next.customPalette));
+    settings = next;
   }
 
-  function saveSession(): void {
-    if (saveTimer != null) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
+  // ============================================================ ajustes ====
+  let gesture: string | null = null; // arrastre en curso: una sola entrada de historial
+  let resized = false; // cambió la resolución y falta avisar de los retoques
+
+  function change(patch: Partial<Settings>, key?: string, final = false): void {
+    const next = { ...settings, ...patch };
+    const changed = (Object.keys(patch) as Array<keyof Settings>).some((k) => String(next[k]) !== String(settings[k]));
+    if (changed) {
+      if (!key || gesture !== key) pushHistory();
+      gesture = key ?? null;
+      if (next.cols !== settings.cols) resized = true;
+      useSettings(next);
+      if (doc) doc = rebuildDoc(doc, settings, pixelate(settings));
+      const pal = 'paletteId' in patch ? paletteOf(settings) : null;
+      if (pal && !pal.includes(prefs.brush)) prefs = { ...prefs, brush: pal[0] };
+      refresh();
     }
-    if (!state.grid) return;
-    const snapshot = {
-      cols: state.cols,
-      cellPx: state.cellPx,
-      grayscale: state.grayscale,
-      alphaThreshold: state.alphaThreshold,
-      removeBg: state.removeBg,
-      bgColor: state.bgColor,
-      bgTolerance: state.bgTolerance,
-      paletteId: state.paletteId,
-      brush: state.brush,
-      brushSize: state.brushSize,
-      showGrid: state.showGrid,
-    };
-    const base = { v: 1, state: snapshot, grid: state.grid };
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ ...base, img: imgDataURL }));
-    } catch {
-      // sin lugar para la imagen: guardar al menos la grilla y los ajustes
-      try {
-        localStorage.setItem(SESSION_KEY, JSON.stringify({ ...base, img: null }));
-      } catch {
-        /* localStorage lleno: no se pudo guardar */
-      }
-    }
+    if (final || !key) endGesture();
   }
 
-  interface Session {
-    img: string | null;
-    grid: PixelGrid;
-    state: Record<string, unknown>;
-  }
-  function loadSession(): Session | null {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (!raw) return null;
-      const o = JSON.parse(raw);
-      if (!o || !o.grid || !o.state || !Array.isArray(o.grid.cells)) return null;
-      return o as Session;
-    } catch {
-      return null;
-    }
-  }
-
-  // ---- paleta activa (colores a los que se reduce la imagen / del pincel) ----
-  function activePalette(): string[] | null {
-    if (state.paletteId === 'original') return null;
-    if (state.paletteId === 'custom') return customPalette.length ? customPalette : null;
-    if (state.paletteId === 'cc') {
-      const cc = loadCCPalette();
-      return cc.length ? cc : null;
-    }
-    const p = PALETTES.find((x) => x.id === state.paletteId);
-    return p ? p.colors : null;
-  }
-
-  // ====================== imagen → grilla ======================
-  function regrid(): void {
-    if (!state.img) return;
-    state.grid = gridFromImage(state.img, state.cols, {
-      grayscale: state.grayscale,
-      palette: activePalette(),
-      alphaThreshold: state.alphaThreshold,
-      bg: state.removeBg ? state.bgColor : null,
-      bgTolerance: state.bgTolerance,
-    });
-    state.isolate = null; // la grilla cambió: no tiene sentido mantener la capa
-    paint();
-    fitCanvas();
-    updateInfo();
-    renderLayers();
-    scheduleSave();
-  }
-
-  function paint(): void {
-    if (state.grid) drawGrid(canvas, state.grid, state.isolate);
-  }
-
-  function fitCanvas(): void {
-    if (!state.grid) return;
-    const availW = stage.clientWidth - 32;
-    const availH = stage.clientHeight - 32;
-    if (availW <= 0 || availH <= 0) return;
-    // escala base = ajustar a la vista; el zoom la multiplica
-    const base = Math.max(1, Math.min(availW / state.grid.cols, availH / state.grid.rows));
-    const scale = base * state.zoom;
-    const w = state.grid.cols * scale;
-    const h = state.grid.rows * scale;
-    canvasWrap.style.width = `${w}px`;
-    canvasWrap.style.height = `${h}px`;
-    stage.classList.toggle('pa-zoomed', state.zoom > 1.001);
-    // grilla superpuesta: una línea por celda, al tamaño mostrado
-    const cell = w / state.grid.cols;
-    gridOverlay.style.backgroundSize = `${cell}px ${cell}px`;
-    gridOverlay.hidden = !state.showGrid || cell < 4;
-  }
-
-  function setZoom(z: number): void {
-    state.zoom = Math.min(16, Math.max(1, z));
-    fitCanvas();
-    renderZoom();
-  }
-
-  function updateInfo(): void {
-    if (!state.grid) {
-      info.textContent = '';
-      return;
-    }
-    const { cols, rows } = state.grid;
-    info.textContent =
-      `Grilla ${cols} × ${rows} celdas  ·  celda ${state.cellPx} px  ·  ` +
-      `salida ${cols * state.cellPx} × ${rows * state.cellPx} px`;
-  }
-
-  // ====================== carga de imagen ======================
-  function loadFile(file: File): void {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        state.img = img;
-        imgDataURL = cappedDataURL(img); // copia para autosave
-        state.bgColor = cornerColor(img); // candidato de fondo prellenado
-        empty.hidden = true;
-        canvasWrap.hidden = false;
-        buildControls(); // refresca etiqueta y el color de fondo prellenado
-        regrid();
-        resetHistory(); // imagen nueva: historial limpio
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
-  }
-
-  // Importa un SVG exportado por la herramienta: reconstruye la grilla y,
-  // si trae metadata, restaura los ajustes usados.
-  function importSVG(text: string): void {
-    const res = gridFromSVG(text);
-    if (!res) {
-      alert('No pude leer el SVG.');
-      return;
-    }
-    const cfg = res.config;
-    if (cfg) {
-      if (typeof cfg.cellPx === 'number') state.cellPx = cfg.cellPx;
-      if (typeof cfg.grayscale === 'boolean') state.grayscale = cfg.grayscale;
-      if (typeof cfg.alphaThreshold === 'number') state.alphaThreshold = cfg.alphaThreshold;
-      if (typeof cfg.removeBg === 'boolean') state.removeBg = cfg.removeBg;
-      if (typeof cfg.bgColor === 'string') state.bgColor = cfg.bgColor;
-      if (typeof cfg.bgTolerance === 'number') state.bgTolerance = cfg.bgTolerance;
-      if (typeof cfg.paletteId === 'string') state.paletteId = cfg.paletteId;
-      if (typeof cfg.brush === 'string') state.brush = cfg.brush;
-      if (typeof cfg.brushSize === 'number') state.brushSize = cfg.brushSize;
-      if (typeof cfg.showGrid === 'boolean') state.showGrid = cfg.showGrid;
-      if (Array.isArray(cfg.customPalette)) {
-        customPalette = cfg.customPalette.filter((x): x is string => typeof x === 'string');
-        saveCustom();
-      }
-    }
-    state.cols = res.grid.cols;
-    state.grid = res.grid;
-    state.img = null; // el SVG no trae la imagen original
-    imgDataURL = null;
-    state.isolate = null;
-    state.zoom = 1;
-    empty.hidden = true;
-    canvasWrap.hidden = false;
-    buildControls();
-    resetHistory();
-    paint();
-    fitCanvas();
-    updateInfo();
-    renderLayers();
-    scheduleSave();
-  }
-
-  // drag & drop sobre el stage (imágenes o un .svg exportado)
-  stage.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    stage.classList.add('is-dragover');
-  });
-  stage.addEventListener('dragleave', () => stage.classList.remove('is-dragover'));
-  stage.addEventListener('drop', (e) => {
-    e.preventDefault();
-    stage.classList.remove('is-dragover');
-    const file = e.dataTransfer?.files?.[0];
-    if (!file) return;
-    if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
-      const rdr = new FileReader();
-      rdr.onload = () => importSVG(String(rdr.result));
-      rdr.readAsText(file);
-    } else {
-      loadFile(file);
-    }
-  });
-
-  // ====================== edición manual (pincel) ======================
-  function cellFromEvent(e: PointerEvent): { x: number; y: number } | null {
-    if (!state.grid) return null;
-    const rect = canvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - rect.left) / rect.width) * state.grid.cols);
-    const y = Math.floor(((e.clientY - rect.top) / rect.height) * state.grid.rows);
-    if (x < 0 || y < 0 || x >= state.grid.cols || y >= state.grid.rows) return null;
-    return { x, y };
-  }
-
-  // Aplica el valor del pincel a una celda. Devuelve true si cambió algo.
-  // En modo capa funciona como máscara: sólo toca celdas del color aislado.
-  function applyCell(idx: number): boolean {
-    if (!state.grid) return false;
-    if (state.isolate) {
-      const cur = state.grid.cells[idx];
-      if (cur == null || cur.toUpperCase() !== state.isolate.toUpperCase()) return false;
-    }
-    const value = state.erasing ? null : state.brush;
-    if (state.grid.cells[idx] === value) return false;
-    state.grid.cells[idx] = value;
-    if (!state.isolate) {
-      // dibujo incremental (rápido durante el arrastre)
-      const ctx = canvas.getContext('2d')!;
-      const x = idx % state.grid.cols;
-      const y = Math.floor(idx / state.grid.cols);
-      ctx.clearRect(x, y, 1, 1);
-      if (value != null) {
-        ctx.fillStyle = value;
-        ctx.fillRect(x, y, 1, 1);
-      }
-    }
-    return true;
-  }
-
-  // Pinta un bloque cuadrado de lado `brushSize` centrado en la celda (cx, cy).
-  function paintAt(cx: number, cy: number): void {
-    if (!state.grid) return;
-    const size = Math.max(1, state.brushSize);
-    const half = Math.floor(size / 2);
-    let changed = false;
-    for (let j = 0; j < size; j++) {
-      const y = cy - half + j;
-      if (y < 0 || y >= state.grid.rows) continue;
-      for (let i = 0; i < size; i++) {
-        const x = cx - half + i;
-        if (x < 0 || x >= state.grid.cols) continue;
-        if (applyCell(y * state.grid.cols + x)) changed = true;
-      }
-    }
-    // en modo capa repintar entero (el velo cubre todo)
-    if (changed && state.isolate) paint();
-  }
-
-  canvas.addEventListener('pointerdown', (e) => {
-    if (!state.grid) return;
-    canvas.setPointerCapture(e.pointerId);
-    beginEdit(); // una entrada de historial por trazo
-    const c = cellFromEvent(e);
-    if (c) paintAt(c.x, c.y);
-  });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return;
-    const c = cellFromEvent(e);
-    if (c) paintAt(c.x, c.y);
-  });
-  canvas.addEventListener('pointerup', () => {
-    renderLayers();
-    scheduleSave();
-  });
-
-  // reemplaza todas las celdas de un color por otro (o por transparente)
-  function bulkReplace(from: string, to: Cell): void {
-    if (!state.grid) return;
-    const f = from.toUpperCase();
-    const cells = state.grid.cells;
-    for (let i = 0; i < cells.length; i++) {
-      const c = cells[i];
-      if (c != null && c.toUpperCase() === f) cells[i] = to;
-    }
-  }
-
-  // ====================== panel de controles ======================
-  const pickers: { destroy: () => void }[] = [];
-  let renderBrushes = (): void => {};
-
-  function buildControls(): void {
-    // destruir pickers de un render anterior (sus popovers viven en <body>)
-    pickers.forEach((p) => p.destroy());
-    pickers.length = 0;
-    controls.innerHTML = '';
-
-    // --- Imagen ---
-    const gImg = group('Imagen');
-    const uploadLabel = document.createElement('label');
-    uploadLabel.className = 'pa-upload';
-    uploadLabel.textContent = state.img ? 'Cambiar imagen' : 'Subir imagen';
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = 'image/*';
-    fileInput.hidden = true;
-    fileInput.addEventListener('change', () => {
-      const f = fileInput.files?.[0];
-      if (f) {
-        loadFile(f);
-        uploadLabel.textContent = 'Cambiar imagen';
-      }
-      fileInput.value = ''; // permite volver a elegir el mismo archivo
-    });
-    uploadLabel.appendChild(fileInput);
-    gImg.appendChild(uploadLabel);
-
-    const importLabel = document.createElement('label');
-    importLabel.className = 'pa-upload';
-    importLabel.textContent = 'Importar SVG';
-    importLabel.title = 'Reabrir un SVG exportado (restaura la grilla y los ajustes)';
-    const svgInput = document.createElement('input');
-    svgInput.type = 'file';
-    svgInput.accept = '.svg,image/svg+xml';
-    svgInput.hidden = true;
-    svgInput.addEventListener('change', () => {
-      const f = svgInput.files?.[0];
-      if (f) {
-        const rdr = new FileReader();
-        rdr.onload = () => importSVG(String(rdr.result));
-        rdr.readAsText(f);
-      }
-      svgInput.value = '';
-    });
-    importLabel.appendChild(svgInput);
-    gImg.appendChild(importLabel);
-
-    // --- Vista (zoom) ---
-    const gView = group('Vista');
-    const zoomHead = document.createElement('div');
-    zoomHead.className = 'control-label';
-    const zoomLbl = document.createElement('span');
-    zoomLbl.textContent = 'Zoom';
-    const zoomBadge = document.createElement('span');
-    zoomBadge.className = 'pa-value';
-    zoomHead.append(zoomLbl, zoomBadge);
-    gView.appendChild(zoomHead);
-    const zoomRow = document.createElement('div');
-    zoomRow.className = 'pa-brush-row';
-    const zoomOut = document.createElement('button');
-    zoomOut.type = 'button';
-    zoomOut.textContent = '−';
-    zoomOut.addEventListener('click', () => setZoom(state.zoom / 1.25));
-    const zoomIn = document.createElement('button');
-    zoomIn.type = 'button';
-    zoomIn.textContent = '+';
-    zoomIn.addEventListener('click', () => setZoom(state.zoom * 1.25));
-    const zoomFit = document.createElement('button');
-    zoomFit.type = 'button';
-    zoomFit.textContent = 'Ajustar';
-    zoomFit.addEventListener('click', () => setZoom(1));
-    zoomRow.append(zoomOut, zoomIn, zoomFit);
-    gView.appendChild(zoomRow);
-    const zoomHint = document.createElement('p');
-    zoomHint.className = 'pa-hint';
-    zoomHint.textContent = 'Ctrl + rueda del mouse sobre la imagen para acercar/alejar.';
-    gView.appendChild(zoomHint);
-    renderZoom = () => {
-      zoomBadge.textContent = `${Math.round(state.zoom * 100)}%`;
-      zoomOut.disabled = state.zoom <= 1.001;
-    };
-
-    // --- Pixelado ---
-    const gPix = group('Pixelado');
-    gPix.appendChild(
-      rangeRow('Resolución (ancho)', state.cols, 8, 200, 1, (v) => {
-        liveSnap();
-        state.cols = v;
-        regrid();
-      }),
+  function endGesture(): void {
+    gesture = null;
+    if (!resized) return;
+    resized = false;
+    const lost = doc ? lostEdits(doc) : 0;
+    if (!lost) return;
+    offer(
+      `${lost === 1 ? '1 retoque no entró' : `${lost} retoques no entraron`} en esta resolución. Si la volvés a subir, ${lost === 1 ? 'reaparece' : 'reaparecen'}.`,
+      'Deshacer',
+      undo,
     );
-    gPix.appendChild(
-      numberRow('Tamaño de celda (px)', state.cellPx, 1, 100, (v) => {
-        state.cellPx = v;
-        updateInfo();
-        scheduleSave();
-      }),
-    );
-    gPix.appendChild(
-      rangeRow('Recorte de transparencia %', Math.round(state.alphaThreshold * 100), 0, 100, 1, (v) => {
-        liveSnap();
-        state.alphaThreshold = v / 100;
-        regrid();
-      }),
-    );
-    const thHint = document.createElement('p');
-    thHint.className = 'pa-hint';
-    thHint.textContent = 'Más alto = menos borde semitransparente (evita el halo gris de los PNG).';
-    gPix.appendChild(thHint);
-    gPix.appendChild(
-      toggleRow('Escala de grises', state.grayscale, (v) => {
-        pushHistory();
-        state.grayscale = v;
-        regrid();
-      }),
-    );
-    gPix.appendChild(
-      toggleRow('Mostrar grilla', state.showGrid, (v) => {
-        state.showGrid = v;
-        fitCanvas();
-        scheduleSave();
-      }),
-    );
-    const repixBtn = document.createElement('button');
-    repixBtn.type = 'button';
-    repixBtn.textContent = 'Re-pixelar desde la imagen';
-    repixBtn.title = 'Regenera la grilla desde la imagen con los ajustes actuales. Se puede deshacer (Ctrl+Z).';
-    repixBtn.disabled = !state.img;
-    repixBtn.addEventListener('click', () => {
-      if (!state.img) return;
+  }
+  // El selector de color no avisa cuándo se soltó.
+  const endPicker = (): void => {
+    if (gesture === 'picker') endGesture();
+  };
+  window.addEventListener('pointerup', endPicker);
+  window.addEventListener('keyup', endPicker);
+
+  function applyFrame(op: FrameOp): void {
+    if (!doc) return;
+    pushHistory();
+    doc = frameDoc(doc, op);
+    refresh();
+  }
+
+  // ============================================================ trazos ====
+  interface Stroke {
+    tool: Tool;
+    start: Point;
+    last: Point;
+    now: PixelGrid;
+  }
+  let stroke: Stroke | null = null;
+
+  const cellOf = (p: Point): Point => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
+
+  function drawOpts(t: Tool): DrawOpts {
+    const axes: MirrorAxis[] = [];
+    if (prefs.symmetryX) axes.push('x');
+    if (prefs.symmetryY) axes.push('y');
+    return { color: t === 'eraser' ? null : prefs.brush, size: prefs.brushSize, axes, mask: isolate };
+  }
+
+  function commit(after: PixelGrid): void {
+    if (!doc) return;
+    const next = editDoc(doc, after);
+    if (next !== doc) {
       pushHistory();
-      regrid();
-    });
-    gPix.appendChild(repixBtn);
-    const repixHint = document.createElement('p');
-    repixHint.className = 'pa-hint';
-    repixHint.textContent = 'Reaplica resolución, paleta, grises y fondo. Descarta los retoques a mano (deshacible).';
-    gPix.appendChild(repixHint);
-
-    // --- Fondo ---
-    const gBg = group('Fondo');
-    gBg.appendChild(
-      toggleRow('Quitar fondo (color sólido)', state.removeBg, (v) => {
-        pushHistory();
-        state.removeBg = v;
-        regrid();
-      }),
-    );
-    const bgRow = document.createElement('div');
-    bgRow.className = 'control-row';
-    const bgName = document.createElement('span');
-    bgName.className = 'control-label';
-    const bgText = document.createElement('span');
-    bgText.textContent = 'Color de fondo';
-    bgName.appendChild(bgText);
-    const bgPicker = createColorPicker({
-      getColor: () => state.bgColor,
-      getAlpha: () => 1,
-      hasAlpha: false,
-      onChange: (hex) => {
-        if (state.removeBg) liveSnap();
-        state.bgColor = hex.toUpperCase();
-        if (state.removeBg) regrid();
-        else scheduleSave();
-      },
-    });
-    pickers.push(bgPicker);
-    bgRow.append(bgName, bgPicker.swatch);
-    gBg.appendChild(bgRow);
-    gBg.appendChild(
-      rangeRow('Tolerancia %', Math.round(state.bgTolerance * 100), 0, 100, 1, (v) => {
-        if (state.removeBg) liveSnap();
-        state.bgTolerance = v / 100;
-        if (state.removeBg) regrid();
-        else scheduleSave();
-      }),
-    );
-    const cornerBtn = document.createElement('button');
-    cornerBtn.type = 'button';
-    cornerBtn.textContent = 'Tomar color de la esquina';
-    cornerBtn.addEventListener('click', () => {
-      if (!state.img) return;
-      pushHistory();
-      state.bgColor = cornerColor(state.img);
-      state.removeBg = true;
-      bgPicker.sync();
-      buildControls(); // refleja el toggle activado
-      regrid();
-    });
-    gBg.appendChild(cornerBtn);
-    const bgHint = document.createElement('p');
-    bgHint.className = 'pa-hint';
-    bgHint.textContent =
-      'Para imágenes con fondo blanco/plano: evita el borde marrón que aparece al mezclar el dibujo con el fondo.';
-    gBg.appendChild(bgHint);
-
-    // --- Paleta ---
-    const gPal = group('Paleta');
-    const ccCount = loadCCPalette().length;
-    const opts = [
-      { value: 'original', label: 'Original (sin paleta)' },
-      { value: 'cc', label: `Mi paleta del Conversor${ccCount ? ` · ${ccCount} colores` : ' (vacía)'}` },
-      ...PALETTES.map((p) => ({ value: p.id, label: p.name })),
-      { value: 'custom', label: 'Personalizada' },
-    ];
-    gPal.appendChild(
-      selectRow('Paleta', state.paletteId, opts, (v) => {
-        pushHistory();
-        state.paletteId = v;
-        // al elegir una paleta, el pincel arranca en su primer color
-        const pal = activePalette();
-        if (pal && pal.length) state.brush = pal[0];
-        buildControls(); // re-render para mostrar/ocultar editor y swatches
-        regrid();
-      }),
-    );
-
-    // swatches = selector de color de pincel (y editor si es personalizada)
-    const swatches = document.createElement('div');
-    swatches.className = 'pa-swatches';
-    gPal.appendChild(swatches);
-
-    const isCustom = state.paletteId === 'custom';
-    let customControls: HTMLElement | null = null;
-    if (isCustom) {
-      customControls = document.createElement('div');
-      customControls.className = 'pa-custom-actions';
-      const addPicker = createColorPicker({
-        getColor: () => state.brush,
-        getAlpha: () => 1,
-        hasAlpha: false,
-        onChange: (hex) => {
-          state.brush = hex.toUpperCase();
-        },
-      });
-      addPicker.swatch.title = 'Elegir color a agregar';
-      pickers.push(addPicker);
-      const addBtn = document.createElement('button');
-      addBtn.type = 'button';
-      addBtn.textContent = '+ Agregar color';
-      addBtn.addEventListener('click', () => {
-        const hex = state.brush.toUpperCase();
-        if (!customPalette.includes(hex)) {
-          customPalette.push(hex);
-          saveCustom();
-          renderBrushes(); // sólo suma el pincel; NO re-pixela (no pierde el trabajo)
-          scheduleSave();
-        }
-      });
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.textContent = 'Vaciar';
-      clearBtn.addEventListener('click', () => {
-        customPalette = [];
-        saveCustom();
-        renderBrushes();
-        scheduleSave();
-      });
-      customControls.append(addPicker.swatch, addBtn, clearBtn);
-      gPal.appendChild(customControls);
-
-      // importar lista de HEX pegada
-      const importWrap = document.createElement('div');
-      importWrap.className = 'pa-import';
-      const ta = document.createElement('textarea');
-      ta.placeholder = 'Pegá colores HEX, uno por línea:\n#1ABC9C\n#E74C3C\n…';
-      ta.spellcheck = false;
-      ta.rows = 4;
-      const importRow = document.createElement('div');
-      importRow.className = 'pa-custom-actions';
-      const importBtn = document.createElement('button');
-      importBtn.type = 'button';
-      importBtn.textContent = 'Importar lista';
-      importBtn.addEventListener('click', () => {
-        const parsed = parseHexList(ta.value);
-        if (!parsed.length) {
-          ta.placeholder = 'No se encontraron HEX válidos (ej. #1ABC9C).';
-          return;
-        }
-        customPalette = parsed;
-        saveCustom();
-        ta.value = '';
-        state.brush = parsed[0];
-        renderBrushes();
-        scheduleSave();
-      });
-      const fromCCBtn = document.createElement('button');
-      fromCCBtn.type = 'button';
-      fromCCBtn.textContent = 'Traer del Conversor';
-      fromCCBtn.addEventListener('click', () => {
-        const cc = loadCCPalette();
-        if (!cc.length) return;
-        for (const hex of cc) if (!customPalette.includes(hex)) customPalette.push(hex);
-        saveCustom();
-        renderBrushes();
-        scheduleSave();
-      });
-      importRow.append(importBtn, fromCCBtn);
-      importWrap.append(ta, importRow);
-      gPal.appendChild(importWrap);
+      doc = next;
     }
+    refresh();
+  }
 
-    // --- Pincel ---
-    const gBrush = group('Pincel');
-    const brushRow = document.createElement('div');
-    brushRow.className = 'pa-brush-row';
-    const brushPicker = createColorPicker({
-      getColor: () => state.brush,
-      getAlpha: () => 1,
-      hasAlpha: false,
-      onChange: (hex) => {
-        state.brush = hex.toUpperCase();
-        state.erasing = false;
-        renderBrushes();
-      },
+  function pickAt(at: Point): void {
+    if (!doc) return;
+    const { x, y } = cellOf(at);
+    if (x < 0 || y < 0 || x >= doc.grid.cols || y >= doc.grid.rows) return;
+    const hex = doc.grid.cells[y * doc.grid.cols + x];
+    if (hex && hex !== prefs.brush) setPrefs({ brush: hex });
+  }
+
+  function startStroke(at: Point, ev: PointerEvent): void {
+    if (!doc) return;
+    if (comparing) setComparing(false);
+    stroke = { tool: ev.altKey ? 'picker' : tool, start: at, last: at, now: doc.grid };
+    moveStroke(at, ev);
+  }
+
+  function moveStroke(at: Point, ev: PointerEvent): void {
+    if (!stroke || !doc) return;
+    const t = stroke.tool;
+    if (t === 'picker') pickAt(at);
+    else if (t === 'brush' || t === 'eraser') {
+      stroke.now = drawPoints(stroke.now, interpolateStroke(stroke.last, at), drawOpts(t));
+    } else if (isShape(t)) {
+      const a = cellOf(stroke.start);
+      const b = ev.shiftKey ? constrain(t, a, cellOf(at)) : cellOf(at);
+      stroke.now = drawShape(doc.grid, t, a, b, drawOpts(t), prefs.fillShapes);
+    }
+    stroke.last = at;
+    if (stroke.now !== doc.grid) view.draw(stroke.now, isolate);
+  }
+
+  function endStroke(): void {
+    if (!stroke || !doc) return;
+    const { tool: t, start, now } = stroke;
+    stroke = null;
+    if (t === 'picker') {
+      if (tool === 'picker') setTool('brush');
+    } else if (t === 'bucket') {
+      // Al soltar, no al apoyar: así un pellizco no pinta nada.
+      commit(fillAt(doc.grid, cellOf(start), drawOpts(t), prefs.contiguous));
+    } else commit(now);
+  }
+
+  function cancelStroke(): void {
+    stroke = null;
+    if (doc) view.draw(doc.grid, isolate);
+  }
+
+  // =========================================================== archivos ====
+  let loadSeq = 0; // si se abre otro archivo mientras uno carga, gana el último
+
+  function open(next: { doc: PixelDoc; img: HTMLImageElement | null; source: PixelGrid | null }): void {
+    ({ doc, img, source } = next);
+    useSettings(next.doc.settings);
+    undoStack = [];
+    redoStack = [];
+    gesture = null;
+    isolate = null;
+    comparing = false;
+    view.setOverlay(null);
+    refresh();
+    view.fit();
+  }
+
+  /** Pregunta antes de pisar trabajo que no se puede recuperar. */
+  async function mayReplace(): Promise<boolean> {
+    const edits = doc?.edits.size ?? 0;
+    if (!doc || (!edits && img)) return true;
+    return confirmDialog({
+      title: '¿Reemplazar el dibujo?',
+      text: edits
+        ? `Se ${edits === 1 ? 'pierde 1 retoque' : `pierden ${edits} retoques`} a mano. No se puede deshacer.`
+        : 'El dibujo importado se pierde si no lo exportaste. No se puede deshacer.',
+      okLabel: 'Reemplazar',
+      danger: true,
     });
-    brushPicker.swatch.title = 'Color del pincel';
-    pickers.push(brushPicker);
-    const eraser = document.createElement('button');
-    eraser.type = 'button';
-    eraser.className = 'pa-eraser';
-    eraser.textContent = 'Goma';
-    eraser.addEventListener('click', () => {
-      state.erasing = !state.erasing;
-      renderBrushes();
-    });
-    brushRow.append(brushPicker.swatch, eraser);
-    gBrush.appendChild(brushRow);
+  }
 
-    gBrush.appendChild(
-      rangeRow('Tamaño del pincel', state.brushSize, 1, 12, 1, (v) => {
-        state.brushSize = v;
-        scheduleSave();
-      }),
-    );
-
-    const hint = document.createElement('p');
-    hint.className = 'pa-hint';
-    hint.textContent = 'Hacé clic (o arrastrá) sobre la imagen para pintar celdas.';
-    gBrush.appendChild(hint);
-
-    // deshacer / rehacer
-    const histRow = document.createElement('div');
-    histRow.className = 'pa-brush-row';
-    const undoBtn = document.createElement('button');
-    undoBtn.type = 'button';
-    undoBtn.textContent = '↶ Deshacer';
-    undoBtn.title = 'Ctrl+Z';
-    undoBtn.addEventListener('click', undo);
-    const redoBtn = document.createElement('button');
-    redoBtn.type = 'button';
-    redoBtn.textContent = '↷ Rehacer';
-    redoBtn.title = 'Ctrl+Shift+Z';
-    redoBtn.addEventListener('click', redo);
-    histRow.append(undoBtn, redoBtn);
-    gBrush.appendChild(histRow);
-    renderHistory = () => {
-      undoBtn.disabled = !undoStack.length;
-      redoBtn.disabled = !redoStack.length;
-    };
-
-    // --- Editar por color (capas) ---
-    const gLayers = group('Editar por color');
-    const layersInfo = document.createElement('p');
-    layersInfo.className = 'pa-hint';
-    layersInfo.textContent =
-      'Elegí un color para aislarlo: el resto se atenúa y el pincel sólo pinta ese color. Reemplazá/borrá todo de una con los botones.';
-    gLayers.appendChild(layersInfo);
-    const layersRoot = document.createElement('div');
-    layersRoot.className = 'pa-swatches';
-    gLayers.appendChild(layersRoot);
-    const layerActions = document.createElement('div');
-    layerActions.className = 'pa-custom-actions';
-    gLayers.appendChild(layerActions);
-
-    renderLayers = () => {
-      layersRoot.innerHTML = '';
-      layerActions.innerHTML = '';
-      if (!state.grid) {
-        const n = document.createElement('p');
-        n.className = 'pa-hint';
-        n.textContent = 'Subí una imagen.';
-        layersRoot.appendChild(n);
+  async function openFile(file: File, onlyGrid = false): Promise<void> {
+    const seq = ++loadSeq;
+    const current = (): boolean => alive && seq === loadSeq;
+    if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+      const text = await file.text().catch(() => '');
+      if (!current()) return;
+      const res = parseGridSVG(text);
+      if (res.ok) {
+        if ((await mayReplace()) && current()) importGrid(res);
         return;
       }
-      const colors = distinctColors(state.grid);
-      // si el color aislado ya no existe (p. ej. tras reemplazarlo), salir del modo capa
-      if (state.isolate && !colors.some((c) => c.hex.toUpperCase() === state.isolate!.toUpperCase())) {
-        state.isolate = null;
+      if (onlyGrid) {
+        void alertDialog({ title: 'No se pudo importar el SVG', text: res.error, danger: true });
+        return;
       }
-      colors.forEach(({ hex, count }) => {
-        const sw = document.createElement('button');
-        sw.type = 'button';
-        sw.className = 'pa-sw';
-        sw.style.background = hex;
-        sw.title = `${hex} · ${count} celdas`;
-        if (state.isolate && state.isolate.toUpperCase() === hex.toUpperCase()) sw.classList.add('is-active');
-        sw.addEventListener('click', () => {
-          state.isolate =
-            state.isolate && state.isolate.toUpperCase() === hex.toUpperCase() ? null : hex;
-          paint();
-          renderLayers();
-        });
-        layersRoot.appendChild(sw);
+      // Un SVG cualquiera también sirve como imagen de partida.
+      const asImage = await confirmDialog({
+        title: 'Este SVG no es una grilla',
+        text: `${res.error}\n\n¿Querés pixelarlo como si fuera una imagen?`,
+        okLabel: 'Pixelar',
       });
-
-      if (state.isolate) {
-        const replaceBtn = document.createElement('button');
-        replaceBtn.type = 'button';
-        replaceBtn.textContent = 'Reemplazar por el pincel';
-        replaceBtn.addEventListener('click', () => {
-          const from = state.isolate!;
-          beginEdit();
-          bulkReplace(from, state.brush);
-          state.isolate = state.brush;
-          paint();
-          renderLayers();
-          scheduleSave();
-        });
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.textContent = 'Borrar este color';
-        delBtn.addEventListener('click', () => {
-          const from = state.isolate!;
-          beginEdit();
-          bulkReplace(from, null);
-          state.isolate = null;
-          paint();
-          renderLayers();
-          scheduleSave();
-        });
-        const clearSel = document.createElement('button');
-        clearSel.type = 'button';
-        clearSel.textContent = 'Quitar selección';
-        clearSel.addEventListener('click', () => {
-          state.isolate = null;
-          paint();
-          renderLayers();
-        });
-        layerActions.append(replaceBtn, delBtn, clearSel);
-      }
-    };
-
-    // pinta/actualiza el estado visual de los swatches, goma y pickers
-    renderBrushes = () => {
-      const pal = isCustom ? customPalette : activePalette() ?? [];
-      swatches.innerHTML = '';
-      if (!pal.length && !isCustom) {
-        const note = document.createElement('p');
-        note.className = 'pa-hint';
-        note.textContent = 'Elegí el color del pincel abajo.';
-        swatches.appendChild(note);
-      }
-      pal.forEach((hex) => {
-        const sw = document.createElement('button');
-        sw.type = 'button';
-        sw.className = 'pa-sw';
-        sw.style.background = hex;
-        sw.title = hex;
-        if (!state.erasing && state.brush.toUpperCase() === hex.toUpperCase()) {
-          sw.classList.add('is-active');
-        }
-        sw.addEventListener('click', () => {
-          state.brush = hex.toUpperCase();
-          state.erasing = false;
-          renderBrushes();
-        });
-        if (isCustom) {
-          const del = document.createElement('span');
-          del.className = 'pa-sw-del';
-          del.textContent = '×';
-          del.title = 'Quitar';
-          del.addEventListener('click', (ev) => {
-            ev.stopPropagation();
-            customPalette = customPalette.filter((c) => c !== hex);
-            saveCustom();
-            renderBrushes();
-            scheduleSave();
-          });
-          sw.appendChild(del);
-        }
-        swatches.appendChild(sw);
+      if (!asImage || !current()) return;
+    }
+    const url = URL.createObjectURL(file);
+    const image = await loadImage(url);
+    if (current() && !image) {
+      void alertDialog({
+        title: 'No se pudo abrir la imagen',
+        text: 'El navegador no reconoce este formato o el archivo está dañado. Probá con un PNG o un JPG.',
+        danger: true,
       });
-      eraser.classList.toggle('is-active', state.erasing);
-      brushPicker.sync();
-    };
-    renderBrushes();
-    renderHistory();
-    renderLayers();
-    renderZoom();
-  }
-
-  function group(title: string): HTMLElement {
-    const section = document.createElement('div');
-    section.className = 'control-group';
-    const h = document.createElement('h2');
-    h.textContent = title;
-    section.appendChild(h);
-    controls.appendChild(section);
-    return section;
-  }
-
-  // ---- fábricas de filas (reusan las clases del panel existente) ----
-  function labelRow(text: string, stack = false): [HTMLElement, HTMLElement] {
-    const row = document.createElement('label');
-    row.className = stack ? 'control-row control-row--stack' : 'control-row';
-    const name = document.createElement('span');
-    name.className = 'control-label';
-    const t = document.createElement('span');
-    t.textContent = text;
-    name.appendChild(t);
-    row.appendChild(name);
-    return [row, name];
-  }
-
-  function numberRow(text: string, value: number, min: number, max: number, onChange: (v: number) => void): HTMLElement {
-    const [row] = labelRow(text);
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.min = String(min);
-    input.max = String(max);
-    input.value = String(value);
-    input.addEventListener('input', () => {
-      const v = Math.round(Number(input.value));
-      if (!Number.isNaN(v) && v >= min && v <= max) onChange(v);
-    });
-    row.appendChild(input);
-    return row;
-  }
-
-  function rangeRow(text: string, value: number, min: number, max: number, step: number, onChange: (v: number) => void): HTMLElement {
-    const [row, name] = labelRow(text, true);
-    const badge = document.createElement('span');
-    badge.className = 'pa-value';
-    badge.textContent = String(value);
-    name.appendChild(badge);
-    const input = document.createElement('input');
-    input.type = 'range';
-    input.className = 'pa-range';
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    input.value = String(value);
-    input.addEventListener('input', () => {
-      const v = Number(input.value);
-      badge.textContent = String(v);
-      onChange(v);
-    });
-    row.appendChild(input);
-    return row;
-  }
-
-  function toggleRow(text: string, value: boolean, onChange: (v: boolean) => void): HTMLElement {
-    const [row] = labelRow(text);
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.className = 'toggle-input';
-    input.checked = value;
-    input.addEventListener('change', () => onChange(input.checked));
-    row.appendChild(input);
-    return row;
-  }
-
-  function selectRow(text: string, value: string, options: { value: string; label: string }[], onChange: (v: string) => void): HTMLElement {
-    const [row] = labelRow(text, true);
-    const select = document.createElement('select');
-    for (const o of options) {
-      const opt = document.createElement('option');
-      opt.value = o.value;
-      opt.textContent = o.label;
-      select.appendChild(opt);
     }
-    select.value = value;
-    select.addEventListener('change', () => onChange(select.value));
-    row.appendChild(select);
-    return row;
+    if (image && current() && (await mayReplace()) && current()) openImage(image);
+    URL.revokeObjectURL(url);
   }
 
-  buildControls();
+  function openImage(image: HTMLImageElement): void {
+    img = image;
+    source = null;
+    const s = { ...settings, bgColor: cornerColor(image) };
+    open({ doc: composeDoc(s, pixelate(s), []), img: image, source: null });
+    storeImage(image);
+  }
 
-  // ====================== restaurar sesión guardada ======================
-  (function restoreSession(): void {
-    const session = loadSession();
-    if (!session) return;
-    const s = session.state;
-    const num = (k: string, def: number) => (typeof s[k] === 'number' ? (s[k] as number) : def);
-    const bool = (k: string, def: boolean) => (typeof s[k] === 'boolean' ? (s[k] as boolean) : def);
-    const str = (k: string, def: string) => (typeof s[k] === 'string' ? (s[k] as string) : def);
-    state.cols = num('cols', state.cols);
-    state.cellPx = num('cellPx', state.cellPx);
-    state.grayscale = bool('grayscale', state.grayscale);
-    state.alphaThreshold = num('alphaThreshold', state.alphaThreshold);
-    state.removeBg = bool('removeBg', state.removeBg);
-    state.bgColor = str('bgColor', state.bgColor);
-    state.bgTolerance = num('bgTolerance', state.bgTolerance);
-    state.paletteId = str('paletteId', state.paletteId);
-    state.brush = str('brush', state.brush);
-    state.brushSize = num('brushSize', state.brushSize);
-    state.showGrid = bool('showGrid', state.showGrid);
-
-    const finalize = (): void => {
-      state.grid = {
-        cols: session.grid.cols,
-        rows: session.grid.rows,
-        cells: session.grid.cells,
-      };
-      state.isolate = null;
-      empty.hidden = true;
-      canvasWrap.hidden = false;
-      buildControls();
-      resetHistory();
-      paint();
-      fitCanvas();
-      updateInfo();
-      renderLayers();
-    };
-
-    if (session.img) {
-      imgDataURL = session.img;
-      const img = new Image();
-      img.onload = () => {
-        state.img = img;
-        finalize();
-      };
-      img.onerror = () => finalize(); // sin imagen: igual mostramos el progreso
-      img.src = session.img;
-    } else {
-      finalize();
+  function importGrid({ grid, config }: ImportedSVG): void {
+    const mine = settings.customPalette;
+    // Los SVG viejos no guardan la métrica: comparaban en RGB.
+    const s = config ? readSettings(config, { ...DEFAULT_SETTINGS, customPalette: mine, metric: 'rgb' }) : settings;
+    if (config) prefs = readPrefs(config, prefs);
+    dropStoredImage();
+    imageId = null;
+    open({ doc: composeDoc(s, grid, []), img: null, source: grid });
+    if (mine.length && s.customPalette.join() !== mine.join()) {
+      offer('El SVG trajo su propia paleta personalizada.', 'Recuperar la mía', () => change({ customPalette: mine }));
     }
-  })();
-
-  // ====================== exportación ======================
-  function guard(): PixelGrid | null {
-    if (!state.grid) {
-      alert('Primero subí una imagen.');
-      return null;
-    }
-    return state.grid;
   }
 
-  function paletteLabel(): string {
-    if (state.paletteId === 'original') return 'Original (sin paleta)';
-    if (state.paletteId === 'cc') return 'Mi paleta del Conversor';
-    if (state.paletteId === 'custom') return 'Personalizada';
-    return PALETTES.find((p) => p.id === state.paletteId)?.name ?? state.paletteId;
+  // ============================================================= sesión ====
+  let saveTimer = 0;
+  function scheduleSave(): void {
+    clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(save, 500);
   }
-
-  // Líneas con la configuración usada, que van embebidas en el SVG.
-  function buildMeta(g: PixelGrid): string[] {
-    return [
-      'Generado con Design Toolbox — Generador de Pixel Art',
-      `Resolución: ${g.cols}×${g.rows} celdas`,
-      `Tamaño de celda: ${state.cellPx}px (salida ${g.cols * state.cellPx}×${g.rows * state.cellPx}px)`,
-      `Paleta: ${paletteLabel()}`,
-      `Escala de grises: ${state.grayscale ? 'sí' : 'no'}`,
-      `Recorte de transparencia: ${Math.round(state.alphaThreshold * 100)}%`,
-      `Quitar fondo: ${
-        state.removeBg
-          ? `sí (color ${state.bgColor}, tolerancia ${Math.round(state.bgTolerance * 100)}%)`
-          : 'no'
-      }`,
-    ];
+  function save(): void {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    if (!doc) return;
+    const write = (): boolean => store(SESSION_KEY, JSON.stringify(sessionToJSON({ doc: doc!, prefs, source, imageId })));
+    if (write() || !imageId) return;
+    // No hay lugar para todo: el dibujo importa más que la imagen.
+    dropStoredImage();
+    imageId = null;
+    write();
   }
-
-  // config legible por máquina, para poder reimportar y restaurar ajustes
-  function buildConfig(g: PixelGrid): Record<string, unknown> {
-    return {
-      tool: 'dt-pixelart',
-      v: 1,
-      cols: g.cols,
-      rows: g.rows,
-      cellPx: state.cellPx,
-      grayscale: state.grayscale,
-      alphaThreshold: state.alphaThreshold,
-      removeBg: state.removeBg,
-      bgColor: state.bgColor,
-      bgTolerance: state.bgTolerance,
-      paletteId: state.paletteId,
-      brush: state.brush,
-      brushSize: state.brushSize,
-      showGrid: state.showGrid,
-      customPalette: state.paletteId === 'custom' ? customPalette : undefined,
-    };
-  }
-
-  function exportSVG(): void {
-    const g = guard();
-    if (!g) return;
-    const svg = gridToSVG(g, state.cellPx, buildMeta(g), buildConfig(g));
-    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), 'pixel-art.svg');
-  }
-
-  function exportPNG(): void {
-    const g = guard();
-    if (!g) return;
-    const a = document.createElement('a');
-    a.download = 'pixel-art.png';
-    a.href = gridToPNG(g, state.cellPx);
-    a.click();
-  }
-
-  // ====================== teclado y rueda ======================
-  // Ctrl/⌘ + rueda = zoom; sin modificador el stage hace scroll normal
-  const onWheel = (e: WheelEvent) => {
-    if (!(e.ctrlKey || e.metaKey) || !state.grid) return;
-    e.preventDefault();
-    setZoom(state.zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
-  };
-  stage.addEventListener('wheel', onWheel, { passive: false });
-
-  // fin de un gesto (soltar mouse / tecla): el próximo arrastre crea su entrada
-  const endGesture = () => {
-    liveSnapTaken = false;
-  };
-  window.addEventListener('pointerup', endGesture);
-  window.addEventListener('keyup', endGesture);
-
-  const onKey = (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      if (e.shiftKey) redo();
-      else undo();
-    } else if (mod && e.key.toLowerCase() === 'y') {
-      e.preventDefault();
-      redo();
-    }
-  };
-  window.addEventListener('keydown', onKey);
-
-  // cleanup al desmontar la vista
-  return () => {
-    saveSession(); // flush: asegura guardar lo último antes de salir
-    shell.destroy();
-    window.removeEventListener('keydown', onKey);
-    window.removeEventListener('pointerup', endGesture);
-    window.removeEventListener('keyup', endGesture);
-    stage.removeEventListener('wheel', onWheel);
-    pickers.forEach((p) => p.destroy());
-  };
-
-  // ---- persistencia de la paleta personalizada ----
-  function saveCustom(): void {
+  function dropStoredImage(): void {
     try {
-      localStorage.setItem(CUSTOM_KEY, JSON.stringify(customPalette));
+      localStorage.removeItem(IMAGE_KEY);
     } catch {
       /* almacenamiento no disponible */
     }
   }
-  function loadCustom(): string[] {
-    try {
-      const raw = localStorage.getItem(CUSTOM_KEY);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
-    } catch {
-      return [];
+  const flushSave = (): void => {
+    if (saveTimer) save();
+  };
+  window.addEventListener('pagehide', flushSave);
+
+  /** Guarda una copia reducida, que alcanza para volver a pixelar. */
+  function storeImage(image: HTMLImageElement): void {
+    dropStoredImage();
+    imageId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    save(); // antes que la imagen: el dibujo es lo que no se puede perder
+    if (store(IMAGE_KEY, `${imageId}\n${shrink(image).toDataURL('image/png')}`)) return;
+    imageId = null;
+    save();
+    toast('La imagen es muy pesada para guardarla. Si recargás, conservás el dibujo pero no vas a poder cambiarle la resolución.', {
+      duration: 8000,
+    });
+  }
+
+  function storedImage(id: string | null): Promise<HTMLImageElement | null> {
+    const saved = id ? readStored(IMAGE_KEY) : null;
+    return saved?.startsWith(`${id}\ndata:image/`) ? loadImage(saved.slice(id!.length + 1)) : Promise.resolve(null);
+  }
+
+  async function restore(): Promise<void> {
+    const seq = loadSeq;
+    const raw = parseJson(readStored(SESSION_KEY));
+    const customPalette = settings.customPalette;
+    const saved = sessionFromJSON(raw);
+    if (saved) {
+      const image = await storedImage(saved.imageId);
+      if (!alive || seq !== loadSeq) return;
+      prefs = saved.prefs;
+      imageId = image ? saved.imageId : null;
+      const next = { ...saved.doc, settings: { ...saved.doc.settings, customPalette } };
+      if (image) open({ doc: next, img: image, source: null });
+      else if (saved.source) open({ doc: next, img: null, source: saved.source });
+      // Sin imagen, el punto de partida es la grilla ya encuadrada.
+      else open({ doc: { ...next, ops: [] }, img: null, source: next.base });
+      return;
+    }
+
+    const old = legacySession(raw);
+    if (!old) return;
+    const image = old.img ? await loadImage(old.img) : null;
+    if (!alive || seq !== loadSeq) return;
+    prefs = old.prefs;
+    const s = { ...old.settings, customPalette };
+    img = image;
+    if (!image) {
+      open({ doc: composeDoc(s, old.grid, []), img: null, source: old.grid });
+      return;
+    }
+    const base = pixelate(s);
+    if (base.cols === old.grid.cols && base.rows === old.grid.rows) {
+      open({ doc: composeDoc(s, base, [], { cols: base.cols, rows: base.rows, edits: guessEdits(base, old.grid) }), img: image, source: null });
+      storeImage(image);
+    } else {
+      // No coincide con la imagen: vale el dibujo guardado.
+      open({ doc: composeDoc(s, old.grid, []), img: null, source: old.grid });
     }
   }
+
+  async function receive(): Promise<void> {
+    const pack = await takeHandoff('pixel');
+    const colors = cleanColors(pack?.colors);
+    if (!alive || !pack || !colors.length) return;
+    const { customPalette, paletteId } = settings;
+    change({ customPalette: colors, paletteId: 'custom' });
+    offer(
+      `${colors.length === 1 ? 'Llegó 1 color' : `Llegaron ${colors.length} colores`} de ${getTool(pack.from).name}. ${colors.length === 1 ? 'Es' : 'Son'} tu paleta personalizada.`,
+      'Deshacer',
+      () => change({ customPalette, paletteId }),
+      'ok',
+    );
+  }
+
+  // ======================================================== exportación ====
+  const fileName = (ext: string): string => `pixel-art-${doc!.grid.cols}x${doc!.grid.rows}.${ext}`;
+
+  /** Genera el PNG con las opciones del panel, o avisa por qué no se pudo. */
+  function makePNG(): { blob: Blob; plan: ExportPlan } | null {
+    if (!doc) return null;
+    const plan = exportPlan(doc.grid, prefs);
+    try {
+      const blob = pngBlob(doc.grid, plan, prefs.pngBg ? prefs.pngBgColor : null);
+      if (plan.limited) {
+        toast(`El tamaño pedido supera el máximo del navegador: el PNG sale de ${pxText(plan)}.`, { duration: 7000 });
+      }
+      return { blob, plan };
+    } catch (e) {
+      void alertDialog({ title: 'No se pudo generar el PNG', text: (e as Error).message, danger: true });
+      return null;
+    }
+  }
+
+  function exportPNG(): void {
+    const png = makePNG();
+    if (png) downloadBlob(png.blob, fileName('png'));
+  }
+
+  function exportSVG(): void {
+    if (doc) downloadBlob(new Blob([svgText(doc.grid, settings, prefs)], { type: 'image/svg+xml' }), fileName('svg'));
+  }
+
+  async function copyPNG(): Promise<void> {
+    const png = makePNG();
+    if (!png) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png.blob })]);
+      toast('PNG copiado.', { kind: 'ok' });
+    } catch {
+      toast('El navegador no dejó copiar la imagen. Descargala en su lugar.', { kind: 'error' });
+    }
+  }
+
+  async function sendToDtf(): Promise<void> {
+    const png = makePNG();
+    if (!png) return;
+    const { widthCm, heightCm } = png.plan;
+    await sendToTool('dtf', { from: 'pixel', files: [{ name: fileName('png'), blob: png.blob, widthCm, heightCm }] });
+  }
+
+  // ============================================================ teclado ====
+  const typing = (t: EventTarget | null): boolean =>
+    t instanceof HTMLElement &&
+    (t.matches('textarea, select') || (t instanceof HTMLInputElement && !['range', 'checkbox'].includes(t.type)));
+
+  function setSpace(down: boolean): void {
+    if (spaceDown === down) return;
+    spaceDown = down;
+    view.el.classList.toggle('is-hand', tool === 'hand' || down);
+  }
+
+  const onKeyDown = (ev: KeyboardEvent): void => {
+    if (!doc || typing(ev.target)) return;
+    const key = ev.key.toLowerCase();
+    if (ev.ctrlKey || ev.metaKey) {
+      if (key === 'z') (ev.shiftKey ? redo : undo)();
+      else if (key === 'y') redo();
+      else return;
+      ev.preventDefault();
+      return;
+    }
+    if (ev.altKey) return;
+    if (key === ' ') {
+      // Con el foco en un botón, la barra lo apretaría: sobre el lienzo mueve la vista.
+      if (!view.hovering() && !spaceDown) return;
+      ev.preventDefault();
+      setSpace(true);
+      return;
+    }
+    const t = TOOLS.find((x) => x.key.toLowerCase() === key);
+    if (t) setTool(t.id);
+    else if (key === 'm') setPrefs({ symmetryX: !prefs.symmetryX });
+    else if (key === 'q') setPrefs({ showGrid: !prefs.showGrid });
+    else if (key === 'c') setComparing(!comparing);
+    else if (key === '+' || key === '=') view.zoomBy(1.4);
+    else if (key === '-') view.zoomBy(1 / 1.4);
+    else if (key === '0') view.fit();
+  };
+  const onKeyUp = (ev: KeyboardEvent): void => {
+    if (ev.key !== ' ' || !spaceDown) return;
+    ev.preventDefault();
+    setSpace(false);
+  };
+  const onBlur = (): void => setSpace(false);
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+
+  // ============================================================= inicio ====
+  refresh();
+  void restore().then(() => (alive ? receive() : undefined));
+
+  return () => {
+    alive = false;
+    closers.forEach((close) => close());
+    flushSave();
+    clearTimeout(saveTimer);
+    window.removeEventListener('pagehide', flushSave);
+    window.removeEventListener('pointerup', endPicker);
+    window.removeEventListener('keyup', endPicker);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', onBlur);
+    brushPicker.destroy();
+    panel.destroy();
+    view.destroy();
+    drop.destroy();
+    shell.destroy();
+  };
 }
